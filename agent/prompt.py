@@ -32,7 +32,7 @@ def _tool(name, description, properties, required):
 
 TOOLS = [
     _tool("shell", "Run a PowerShell command in the working folder. Returns exit_code, stdout, stderr.",
-          {"command": {"type": "string"}, "timeout_s": {"type": "integer", "description": "default 30"}},
+          {"command": {"type": "string"}, "timeout_s": {"type": "integer", "description": "default 15"}},
           ["command"]),
     _tool("read_file", "Read a text or PDF file (2800 chars per call; use start to continue). "
           "On a folder, lists its entries.",

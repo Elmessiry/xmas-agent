@@ -72,7 +72,7 @@ class Tools:
                         "Directory. Moving/renaming: Move-Item / Rename-Item. Then continue.")
         if risk and not self.approve(f"Run PowerShell ({risk}):\n    {command}"):
             return self.refused()
-        timeout = min(int(args.get("timeout_s") or 30), 120)
+        timeout = min(int(args.get("timeout_s") or 15), 120)
         return self.desktop.shell(command, self.workdir, timeout)
 
     # ---------- files ----------

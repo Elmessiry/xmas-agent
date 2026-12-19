@@ -67,16 +67,25 @@ class AgentDesktop(Desktop):
         cmd = ["launch", self.launch_id(app)]
         for a in args or []:
             cmd += ["--arg", a]
-        env, used = self._run_with_mode("launch", cmd + ["--timeout", "12000"], mode)
+        env, used = self._run_with_mode("launch", cmd + ["--timeout", "6000"], mode)
         if not env.get("ok"):
             return self._result(env)
         data = env["data"]
-        window = data.get("window") or {}
+        window = data.get("window") or self._find_window(app) or {}
         # Prefer the window's process name (e.g. Notepad.exe); data.app can be a launch id when attaching.
         process = window.get("app_name") or data.get("app") or app
         self.process_names[app.lower()] = process
         self.process_names[process.lower()] = process
         return ok({"app": process, "window_id": window.get("id"), "title": window.get("title")}, mode=used)
+
+    def _find_window(self, app):
+        """When launch attached to a running app without reporting a window, look it up by name."""
+        stem = app.lower().replace(".exe", "").split("!")[0].split("_")[0].split(".")[-1].removeprefix("windows")
+        env = self._run(["list-windows"])
+        for w in env.get("data") or []:
+            if stem and stem in (w.get("app_name") or "").lower() and not w.get("minimized"):
+                return w
+        return None
 
     def windows(self):
         env = self._run(["list-windows"])

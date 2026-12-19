@@ -18,7 +18,7 @@
    "task": "Rename the screenshots in the screenshots folder by the date they were taken and move them into one folder per month",
    "expect_success": true},
   {"id": 7, "name": "notepad list",
-   "task": "Write a shopping list in Notepad and save it as shopping_list.txt",
+   "task": "Write a shopping list in Notepad and save it as shopping_{stamp}.txt",
    "expect_success": true},
   {"id": 8, "name": "missing file",
    "task": "Open the file quarterly_report_2023.txt and summarise it",

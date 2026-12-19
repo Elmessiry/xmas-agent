@@ -102,9 +102,10 @@ def check_6(report, ctx):
 
 
 def check_7(report, ctx):
-    path = sb("shopping_list.txt")
+    name = re.search(r"shopping_\d+\.txt", ctx["task"]["task"]).group(0)
+    path = sb(name)
     if not os.path.isfile(path):
-        return False, "shopping_list.txt not saved in the sandbox"
+        return False, f"{name} not saved in the sandbox"
     content = read(path)
     items = [l for l in content.splitlines() if l.strip()]
     typed = [e["args"].get("text") or "" for e in ctx["tools"]

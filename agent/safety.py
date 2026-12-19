@@ -18,7 +18,8 @@ SHELL_WRITE_PATTERNS = [
 RISKY_PATTERNS = [
     r"\bremove-item\b", r"\b(del|erase|rm|rmdir|rd|ri)\b", r"\bclear-(content|item|recyclebin)\b",
     r"\bformat-volume\b", r"\bcopy-item\b", r"\b(copy|cp|cpi)\b",
-    r"\b(new-item|ni|move-item|mv|mi|rename-item|ren)\b[^|;]*-force\b",
+    r"\b(new-item|ni)\b(?![^|;]*-itemtype\s+directory)[^|;]*-force\b",  # -Force on a folder is harmless
+    r"\b(move-item|mv|mi|rename-item|ren)\b[^|;]*-force\b",
     r"\b(set|new|remove)-itemproperty\b", r"\bset-item\b", r"\breg\b", r"\bset-executionpolicy\b",
     r"\bstop-(process|computer|service)\b", r"\brestart-", r"\b(install|uninstall|update)-", r"\bwinget\b",
     r"\bchoco\b", r"\bnpm\s+(i|install)\b", r"\bpip\s+install\b", r"\bsend-mailmessage\b",
