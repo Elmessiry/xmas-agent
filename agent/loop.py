@@ -307,7 +307,7 @@ class Run:
         if success and self.tools.browser_task and not self.tools.browser_worked:
             return fail("The task asks to do this in the browser, but no page was opened or used.",
                         "Do it visibly in the browser: open the site, type and click there, read the answer from "
-                        "the page. A search or an API call alone does not count.")
+                        "the page. A search, an API call or an API page opened in the browser does not count.")
         if success:
             problems = self.tools.check_evidence(evidence)
             if problems:

@@ -244,7 +244,9 @@ class Tools:
 
     def use_browser(self, args):
         res = self.browser.run(args, self.approve)
-        if res.get("ok") and args.get("action") in ("open", "click", "type"):
+        url = str((res.get("result") or {}).get("url", "")) if isinstance(res.get("result"), dict) else ""
+        raw_data = "/api/" in url or url.endswith(".json")  # an API answer in a tab is not a website to watch
+        if res.get("ok") and args.get("action") in ("open", "click", "type", "press") and not raw_data:
             self.browser_worked = True
         return res
 

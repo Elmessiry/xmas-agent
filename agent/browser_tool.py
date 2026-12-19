@@ -109,7 +109,7 @@ class BrowserTool:
         handler = getattr(self, "do_" + str(action), None)
         if not handler:
             return fail(f"Unknown browser action '{action}'.",
-                        "Use one of: search, open, read, find_text, click, type, back.")
+                        "Use one of: search, open, read, find_text, click, type, press, back.")
         if action not in ("open", "search") and self.page is None:
             return fail("No page open.", "Use browser open with a url first.")
         try:
@@ -187,10 +187,17 @@ class BrowserTool:
         locator.click(timeout=8000)
         locator.fill("", timeout=8000)  # replace what was there, then type key by key
         locator.press_sequentially(args.get("text") or "", delay=40, timeout=30000)  # typed visibly, key by key
+        suggests = locator.get_attribute("aria-autocomplete", timeout=2000) or \
+            locator.get_attribute("role", timeout=2000) == "combobox" or locator.get_attribute("list", timeout=2000)
         if args.get("submit"):
             locator.press("Enter")
             self._settle()
-        return ok(self.observe())
+        result = self.observe()
+        if suggests and not args.get("submit"):
+            self.page.wait_for_timeout(800)  # let the suggestion list open
+            result = self.observe()
+            result["hint"] = "This field suggests values: pick one with press keys='ArrowDown, Enter' (clicking the list often fails)."
+        return ok(result)
 
     def do_use_saved_login(self, args, approve):
         """Let Chrome's password manager fill the login form on this page. The agent never sees the password."""
@@ -214,6 +221,17 @@ class BrowserTool:
                         "ask_user ('Your turn: please sign in in the browser, then answer done').")
         return ok({"note": "Saved login filled by the browser. Click the sign-in / next button to continue.",
                    **self.observe()})
+
+    def do_press(self, args, approve):
+        """Press keys on the focused field, e.g. ArrowDown then Enter to pick the first suggestion."""
+        keys = [k.strip() for k in str(args.get("keys") or args.get("text") or "").split(",") if k.strip()]
+        if not keys:
+            return fail("press needs 'keys'.", "Example: keys='ArrowDown, Enter' picks the first suggestion.")
+        for key in keys:
+            self.page.keyboard.press(key)
+            self.page.wait_for_timeout(300)  # slow enough to watch
+        self._settle()
+        return ok(self.observe())
 
     def do_back(self, args, approve):
         self.page.go_back(wait_until="domcontentloaded", timeout=15000)
@@ -250,6 +268,20 @@ class BrowserTool:
             self.page.wait_for_load_state("networkidle", timeout=idle_ms)
         except Exception:
             pass  # busy pages never go idle; carry on with what is there
+        self._wait_text_stable()
+
+    def _wait_text_stable(self, max_ms=8000):
+        """Search results often appear seconds after the page 'loaded': wait until the text stops changing."""
+        last, same, waited = -1, 0, 0
+        while waited < max_ms and same < 2:
+            try:
+                size = self.page.evaluate("() => document.body ? document.body.innerText.length : 0")
+            except Exception:
+                return
+            same = same + 1 if size == last else 0
+            last = size
+            self.page.wait_for_timeout(500)
+            waited += 500
 
     def page_text(self):
         text = self.page.evaluate("() => document.body ? document.body.innerText : ''")

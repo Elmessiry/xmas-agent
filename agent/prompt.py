@@ -8,6 +8,7 @@ How to work:
 - Windows settings: open Settings (ui launch app='ms-settings:'), type the user's own words into its search box and open the setting whose name matches them best (Windows names may differ, e.g. 'power saving' is 'Energy saver'). Change the existing switch or option; do not create new things (power plans, accounts, tasks) and do not switch to a different feature unless the user asks. If nothing matches, say what you found and finish with success=false. For switches and checkboxes always use ui set_switch(name or ref, on=true/false), never click or click_xy: it clicks, reads back the state and reports it. Check settings in the app, not with command-line tools or the registry.
 - First turn: think the task through once: the shortest route with your tools, what the result is, and how you will check it. Then act; do not explore.
 - Python 3.12 is installed as `python` with reportlab, pypdf and pillow: to make a PDF, run python code that writes it with reportlab (one command). Network calls in code: few, each with a 10 s timeout; one page or API call usually gives several items.
+- Values you save or report must come from this run. Never keep an old value you know is outdated or wrong; if you cannot get the current one, finish with success=false.
 - Deliver exactly what was asked: the number and kind of items, nothing extra. Puzzles, quizzes and exercises come WITHOUT solutions or answer pages unless the task asks for them. Before finishing, read back the file you made (read_file reads PDFs) and count.
 - If the task leaves a choice open (which news site, which list, which example), take the obvious well-known option at once and say which you chose; do not hunt for what the user might mean. Web tasks never need local files, processes or the registry.
 - A step only a person may do (signing in without a saved login, captcha, two-factor code, a Windows admin prompt): call ask_user to hand it over ("Your turn: ..."), wait, then continue. Never try to get around it.
@@ -72,13 +73,14 @@ TOOLS = [
            "on": {"type": "boolean", "description": "set_switch: true = on, false = off"},
            "target": {"type": "string", "description": "click_xy: what is at that point"}},
           ["action"]),
-    _tool("browser", "Visible Edge browser. Actions: search(text) searches the web like a person (the result "
+    _tool("browser", "Visible Chrome browser. Actions: search(text) searches the web like a person (the result "
           "page often answers directly), open(url), read(start?) for more page text, "
-          "find_text(text) for lines containing a word, click(element | text), type(element, text, submit?), back, use_saved_login (fill a login form from the browser's saved passwords; asks the user first; you never type passwords). "
+          "find_text(text) for lines containing a word, click(element | text), type(element, text, submit?), press(keys) e.g. 'ArrowDown, Enter' to pick a suggestion, back, use_saved_login (fill a login form from the browser's saved passwords; asks the user first; you never type passwords). "
           "Returns title, url, page text and numbered elements like [3] button \"Search\".",
-          {"action": {"type": "string", "enum": ["search", "open", "read", "find_text", "click", "type", "back", "use_saved_login"]},
+          {"action": {"type": "string", "enum": ["search", "open", "read", "find_text", "click", "type", "press", "back", "use_saved_login"]},
            "url": {"type": "string"}, "element": {"type": "integer"}, "text": {"type": "string"},
-           "submit": {"type": "boolean"}, "start": {"type": "integer"}},
+           "submit": {"type": "boolean"}, "start": {"type": "integer"},
+           "keys": {"type": "string", "description": "press: keys separated by commas"}},
           ["action"]),
     _tool("screenshot", "Picture of one app window, attached as an image. Last resort, when ui snapshot "
           "cannot show what you need. Then use ui click_xy with coordinates in the picture.",
