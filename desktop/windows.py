@@ -57,4 +57,5 @@ class WindowsDesktop(AgentDesktop):
         return ok(result)
 
     def esc_down(self):
-        return bool(ctypes.windll.user32.GetAsyncKeyState(VK_ESCAPE) & 0x8000)
+        # 0x8000 = held down now; 0x0001 = pressed since the last check (catches very quick taps)
+        return bool(ctypes.windll.user32.GetAsyncKeyState(VK_ESCAPE) & 0x8001)
