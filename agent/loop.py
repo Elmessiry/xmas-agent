@@ -1,0 +1,233 @@
+"""The agent loop: observe -> decide -> act -> verify, until finish or a limit.
+
+One "step" = one model decision (it may contain several tool calls).
+"""
+import json
+import os
+import time
+from dataclasses import dataclass
+
+from agent import safety
+from agent.llm import LLM
+from agent.log import StepLog
+from agent.prompt import SYSTEM, TOOLS
+from agent.stop import STOP, Stopped
+from agent.tools import Tools
+from desktop.base import fail
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+@dataclass
+class Config:
+    max_steps: int = 30
+    max_seconds: int = 150
+    model: str = "deepseek-flash"
+    base_url: str = "https://api.deepseek.com"
+    api_timeout: int = 60
+    api_retries: int = 3
+    result_cap: int = 3000          # max characters of one tool result sent to the model
+    ui_mode: str = "auto"           # auto | headless | headed
+    workdir: str = r"C:\hackathon\sandbox"
+    no_progress_turns: int = 3      # after this many turns without progress: force a new plan
+    summarise_after: int = 12       # shorten old tool results once this many have piled up
+    keep_recent: int = 6            # ...but keep the newest ones in full
+
+
+def task_message(task, workdir):
+    now = time.strftime("%A %Y-%m-%d %H:%M")
+    return (f"Task: {task}\n\nContext: now is {now} (local time). Working folder: {workdir}. "
+            f"User profile: {os.path.expanduser('~')}.")
+
+
+class Run:
+    def __init__(self, task, config, desktop, on_event=print):
+        self.task, self.config, self.on_event = task, config, on_event
+        self.llm = LLM(config)
+        self.tools = Tools(desktop, task, config.workdir, config.ui_mode)
+        self.log = StepLog(os.path.join(ROOT, "logs"))
+        self.messages = [{"role": "system", "content": SYSTEM},
+                         {"role": "user", "content": task_message(task, config.workdir)}]
+        self.steps = 0
+        self.start = time.time()
+        self.tokens = {"prompt": 0, "completion": 0, "cached": 0}
+        self.fail_counts = {}     # exact call -> how often it failed
+        self.seen = set()         # results we already saw (repeats are not progress)
+        self.no_progress = 0      # turns in a row without progress
+        self.trouble = 0          # turns in a row with a failure -> more thinking
+        self.achieved = []        # short notes of what worked, for an honest report
+        self.result = None        # set by finish
+        self.shortened = set()    # tool_call_ids whose results were already shortened
+        safety.waited_seconds = 0.0
+
+    # ---------- main loop ----------
+
+    def execute(self):
+        os.makedirs(self.config.workdir, exist_ok=True)
+        self.event("task", self.task)
+        try:
+            while self.result is None:
+                limit = self.limit_reached()
+                if limit:
+                    return self.give_up(limit)
+                calls = self.decide()
+                progress = self.act(calls) if calls else self.nudge()
+                self.track_progress(progress)
+                self.summarise_old_results()
+            return self.result
+        except Stopped:
+            return self.give_up("stopped by the user (double Esc)")
+        except Exception as e:  # e.g. API down after all retries: report, don't crash
+            return self.give_up(f"error: {type(e).__name__}: {e}")
+
+    def elapsed(self):
+        return time.time() - self.start - safety.waited_seconds
+
+    def limit_reached(self):
+        if STOP.is_set():
+            return "stopped by the user (double Esc)"
+        if self.steps >= self.config.max_steps:
+            return f"step limit reached ({self.config.max_steps})"
+        if self.elapsed() >= self.config.max_seconds:
+            return f"time limit reached ({self.config.max_seconds}s)"
+        return None
+
+    # ---------- decide ----------
+
+    def decide(self):
+        """Ask the model what to do next. Returns its tool calls."""
+        self.steps += 1
+        effort = None if self.trouble == 0 else ("low" if self.trouble == 1 else "high")
+        t = time.time()
+        response = self.llm.chat(self.messages, TOOLS, effort)
+        self.count_tokens(response.usage)
+        message = response.choices[0].message.model_dump(exclude_none=True)
+        message.setdefault("content", "")
+        self.messages.append(message)
+        note = (message.get("content") or "").strip()
+        self.event("think", f"step {self.steps} ({time.time() - t:.1f}s, thinking={effort or 'off'})"
+                   + (f": {note[:200]}" if note else ""))
+        return message.get("tool_calls") or []
+
+    def count_tokens(self, usage):
+        if not usage:
+            return
+        self.tokens["prompt"] += usage.prompt_tokens or 0
+        self.tokens["completion"] += usage.completion_tokens or 0
+        self.tokens["cached"] += (usage.model_extra or {}).get("prompt_cache_hit_tokens") or 0
+
+    def nudge(self):
+        """The model answered with text only. Remind it to act or finish."""
+        self.messages.append({"role": "user", "content": "Continue with tool calls. When done, call finish."})
+        return False
+
+    # ---------- act ----------
+
+    def act(self, calls):
+        """Run each tool call in order. Returns True if anything new worked."""
+        progress = False
+        failed = False
+        for call in calls:
+            name = call["function"]["name"]
+            result = self.run_call(name, call["function"].get("arguments") or "{}")
+            self.messages.append({"role": "tool", "tool_call_id": call["id"], "content": self.to_text(result)})
+            if result["ok"]:
+                key = name + json.dumps(result.get("result"), sort_keys=True, default=str)[:500]
+                progress = progress or key not in self.seen
+                self.seen.add(key)
+            else:
+                failed = True
+            if self.result is not None:
+                break
+        self.trouble = self.trouble + 1 if failed else 0
+        return progress
+
+    def run_call(self, name, raw_args):
+        t = time.time()
+        try:
+            args = json.loads(raw_args)
+        except json.JSONDecodeError:
+            return fail("Arguments were not valid JSON.", "Send the tool arguments as a JSON object.")
+        key = name + json.dumps(args, sort_keys=True)
+        if self.fail_counts.get(key, 0) >= 2:
+            result = fail("Blocked: this exact call already failed twice.", "Choose a different approach.")
+        elif name == "finish":
+            result = self.finish(args)
+        else:
+            result = self.tools.run(name, args)
+        if not result["ok"]:
+            self.fail_counts[key] = self.fail_counts.get(key, 0) + 1
+        else:
+            self.achieved.append(f"{name} {_short(args)}")
+        self.event("tool", f"{name} {_short(args)} -> {'ok' if result['ok'] else 'FAIL'} "
+                   f"({time.time() - t:.1f}s) {_short(result.get('error') or result.get('observation') or '')}",
+                   args=args, result=result)
+        return result
+
+    def to_text(self, result):
+        """Tool result as text for the model: secrets hidden, size capped."""
+        text = safety.redact(json.dumps(result, ensure_ascii=False, default=str))
+        cap = self.config.result_cap
+        if len(text) > cap:
+            text = text[:cap] + f" ...[cut: {len(text) - cap} more chars; ask for less, e.g. find instead of snapshot]"
+        return text
+
+    # ---------- verify and finish ----------
+
+    def finish(self, args):
+        success = bool(args.get("success"))
+        evidence = args.get("evidence") or []
+        if success:
+            problems = self.tools.check_evidence(evidence)
+            if problems:
+                return fail("Evidence check failed: " + "; ".join(problems),
+                            "The task is not done yet. Fix it, or give evidence that can be checked.")
+        self.result = self.report(success, args.get("summary") or "", evidence)
+        return {"ok": True, "result": "finished", "error": None, "hint": None}
+
+    def give_up(self, reason):
+        done = "; ".join(self.achieved[-8:]) or "nothing yet"
+        return self.report(False, f"Not finished: {reason}. Achieved so far: {done}", [])
+
+    def report(self, success, summary, evidence):
+        result = {"success": success, "summary": summary, "evidence": evidence, "steps": self.steps,
+                  "seconds": round(self.elapsed(), 1), "tokens": dict(self.tokens), "log": self.log.path}
+        self.event("finish", f"{'SUCCESS' if success else 'FAILED'}: {summary}", report=result)
+        return result
+
+    # ---------- recovery and token saving ----------
+
+    def track_progress(self, progress):
+        self.no_progress = 0 if progress else self.no_progress + 1
+        if self.no_progress >= self.config.no_progress_turns:
+            self.no_progress = 0
+            self.trouble = max(self.trouble, 2)  # think harder on the next turn
+            self.messages.append({"role": "user", "content":
+                                  "No progress in the last turns. Stop repeating. Write a short new plan "
+                                  "with a different approach, then continue."})
+            self.event("replan", "no progress: forcing a new plan")
+
+    def summarise_old_results(self):
+        """Shorten old tool results in one batch (not every turn, which would break the cache)."""
+        full = [m for m in self.messages if m.get("role") == "tool" and m["tool_call_id"] not in self.shortened]
+        if len(full) < self.config.summarise_after:
+            return
+        for m in full[:-self.config.keep_recent]:
+            m["content"] = "[old result, shortened] " + m["content"][:200]
+            self.shortened.add(m["tool_call_id"])
+        self.event("summarise", f"shortened {len(full) - self.config.keep_recent} old results")
+
+    def event(self, kind, text, **data):
+        self.log.write(kind, text=text, **data)
+        self.on_event(f"[{kind}] {text}")
+
+
+def _short(value, n=90):
+    s = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
+    s = " ".join(s.split())
+    return s if len(s) <= n else s[:n] + "..."
+
+
+def run_task(task, config=None, desktop=None, on_event=print):
+    from desktop import get_desktop
+    return Run(task, config or Config(), desktop or get_desktop(), on_event).execute()

@@ -1,0 +1,282 @@
+"""The 'ui' tool: operate desktop apps through the accessibility tree.
+
+The model sees compact text like:   button "Seven" @s3x:e12
+Refs belong to the latest snapshot. After every action we return a short
+new observation (the visible texts of the window) so the model can verify.
+"""
+import re
+
+from desktop.base import fail, ok
+
+TEXT_ROLES = {"statictext", "textfield", "document", "heading", "text", "label", "edit", "textarea"}
+RISKY_CLICK = re.compile(r"\b(delete|remove|send|buy|purchase|pay|order|install|uninstall|erase|format|"
+                         r"empty|reset|sign out|don.t save|discard|overwrite|replace)\b", re.I)
+RISKY_KEYS = re.compile(r"\b(delete|del)\b", re.I)
+SHOWN_STATES = {"focused", "disabled", "checked", "selected", "expanded", "offscreen"}
+
+
+def is_glyph(name):
+    """Icon-font characters (private use area) carry no meaning for the model."""
+    return bool(name) and all(0xE000 <= ord(c) <= 0xF8FF for c in name)
+
+
+def render_tree(tree, cap=2800):
+    """Turn agent-desktop's JSON tree into short indented lines."""
+    lines = []
+    _render(tree, 0, None, lines)
+    text = "\n".join(lines)
+    return text if len(text) <= cap else text[:cap] + f"\n[cut: {len(text) - cap} more chars]"
+
+
+def _render(node, depth, parent_name, lines):
+    name = node.get("name") or ""
+    name = "" if is_glyph(name) or name == parent_name else name
+    value = node.get("value")
+    ref = node.get("ref_id")
+    if name or ref or value:
+        parts = ["  " * min(depth, 8) + node.get("role", "?")]
+        if name:
+            parts.append(f'"{name[:80]}"')
+        if value and value != name:
+            parts.append(f'= "{str(value)[:200]}"')
+        states = [s for s in node.get("states", []) if s in SHOWN_STATES]
+        if states:
+            parts.append("[" + ",".join(states) + "]")
+        if ref:
+            parts.append(ref)
+        lines.append(" ".join(parts))
+        depth += 1
+    for child in node.get("children", []):
+        _render(child, depth, node.get("name"), lines)
+
+
+def visible_texts(tree, cap=600):
+    """Texts a person would read in the window (not button labels)."""
+    found = []
+    _texts(tree, None, found)
+    unique = list(dict.fromkeys(found))
+    text = " | ".join(unique)
+    return text[:cap] + (" [cut]" if len(text) > cap else "")
+
+
+def _texts(node, parent_role, found):
+    role = node.get("role")
+    for t in (node.get("name"), node.get("value")):
+        if role in TEXT_ROLES and parent_role != "button" and t and not is_glyph(t):
+            found.append(str(t)[:200])
+    for child in node.get("children", []):
+        _texts(child, role, found)
+
+
+class UiTool:
+    def __init__(self, desktop, task, approve, default_mode="auto"):
+        self.desktop = desktop
+        self.approve = approve  # shared approval gate: one "no" covers the whole run
+        self.default_mode = default_mode
+        self.allowed = set(desktop.app_names_in(task))  # apps the task mentions
+        self.window_apps = {}   # window id -> app, for windows we may touch
+        self.ref_names = {}     # ref -> element name, from snapshots/finds we showed
+        self.scope = (None, None)  # last (app, window_id) used
+
+    # ---------- privacy: only apps the task mentions or we launched ----------
+
+    def _is_allowed(self, app=None, window_id=None):
+        if window_id:
+            return window_id in self.window_apps
+        names = {(app or "").lower(), self.desktop.resolve(app).lower()}
+        return bool(names & self.allowed) or any(a in (app or "").lower() for a in self.allowed)
+
+    def _allow(self, *names):
+        self.allowed.update(n.lower() for n in names if n)
+
+    def _check_scope(self, args):
+        app, window_id = args.get("app"), args.get("window_id")
+        if not app and not window_id:
+            app, window_id = self.scope
+        if not app and not window_id:
+            return None, fail("Say which app or window_id.", "Use ui launch first; it returns the window_id.")
+        if not self._is_allowed(app, window_id):
+            return None, fail(f"'{app or window_id}' is not part of this task.",
+                              "Only apps named in the task or launched by you can be used. Launch it first.")
+        self.scope = (app, window_id)
+        return (app, window_id), None
+
+    # ---------- the tool ----------
+
+    def run(self, args):
+        action = args.get("action")
+        handler = getattr(self, "do_" + str(action), None)
+        if not handler:
+            return fail(f"Unknown ui action '{action}'.", "Use one of: launch, windows, snapshot, find, click, "
+                        "click_names, type, set_value, read, press.")
+        return handler(args)
+
+    def _mode(self, args):
+        return args.get("mode") or self.default_mode
+
+    def do_launch(self, args):
+        app = args.get("app")
+        if not app:
+            return fail("launch needs 'app'.", "For example app='Calculator'.")
+        res = self.desktop.launch(app, args.get("args"), self._mode(args))
+        if not res["ok"]:
+            return res
+        info = res["result"]
+        self._allow(app, info["app"], info["app"].rsplit(".", 1)[0])
+        self.window_apps[info["window_id"]] = info["app"]
+        self.scope = (info["app"], None)
+        snap = self.desktop.snapshot(app=info["app"], interactive=True)
+        if snap["ok"]:
+            info["controls"] = self._remember(render_tree(snap["result"]["tree"]), snap["result"]["tree"])
+        return ok(info, mode=res.get("mode"))
+
+    def do_windows(self, args):
+        res = self.desktop.windows()
+        if not res["ok"]:
+            return res
+        rows = []
+        for w in res["result"]:
+            app = w["app"] or ""
+            if self._is_allowed(app):
+                self.window_apps[w["id"]] = app
+                rows.append(w)
+            else:
+                rows.append({"app": app, "title": "(hidden: not part of this task)"})
+        return ok(rows)
+
+    def do_snapshot(self, args):
+        scope, error = self._check_scope(args)
+        if error:
+            return error
+        snap = self.desktop.snapshot(*scope, interactive=args.get("interactive", True))
+        if not snap["ok"]:
+            return snap
+        tree = snap["result"]["tree"]
+        return ok(self._remember(render_tree(tree), tree))
+
+    def do_find(self, args):
+        scope, error = self._check_scope(args)
+        if error:
+            return error
+        res = self.desktop.find(*scope, name=args.get("name"), role=args.get("role"),
+                                native_id=args.get("native_id"), text=args.get("text"))
+        if not res["ok"]:
+            return res
+        rows = []
+        for m in res["result"].get("matches", []):
+            self.ref_names[m.get("ref_id")] = m.get("name") or ""
+            rows.append(f'{m.get("role")} "{m.get("name")}"' + (f' = "{m["value"]}"' if m.get("value") else "")
+                        + (f' {m["ref_id"]}' if m.get("ref_id") else ""))
+        return ok("\n".join(rows) or "no matches")
+
+    def do_click(self, args):
+        ref = args.get("ref")
+        if not ref:
+            return fail("click needs 'ref'.", "Get refs from ui snapshot or find. To press buttons by name use click_names.")
+        if not self._approve_click(ref):
+            return self._refused()
+        res = self.desktop.click(ref, self._mode(args))
+        return self._with_observation(res)
+
+    def do_click_names(self, args):
+        """Press several buttons by name with one snapshot (e.g. Calculator keys)."""
+        scope, error = self._check_scope(args)
+        if error:
+            return error
+        names = args.get("names") or []
+        refs = self._refs_by_name(scope)
+        for name in names:
+            ref = refs.get(name.lower())
+            if not ref:
+                refs = self._refs_by_name(scope)  # UI may have changed: look again once
+                ref = refs.get(name.lower())
+            if not ref:
+                close = [n for n in refs if name.lower()[:3] in n][:8]
+                return fail(f"No button named '{name}'.", f"Similar names: {close}. Use ui snapshot to see all names.")
+            if not self._approve_click(ref):
+                return self._refused()
+            res = self.desktop.click(ref, self._mode(args))
+            if not res["ok"] and "STALE_REF" in (res["error"] or ""):
+                refs = self._refs_by_name(scope)
+                res = self.desktop.click(refs.get(name.lower(), ref), self._mode(args))
+            if not res["ok"]:
+                return fail(f"Clicking '{name}' failed: {res['error']}", res["hint"])
+        return self._with_observation(ok(f"clicked {len(names)} buttons"))
+
+    def do_type(self, args):
+        return self._write("type", args)
+
+    def do_set_value(self, args):
+        return self._write("set_value", args)
+
+    def do_read(self, args):
+        if args.get("ref"):
+            return self.desktop.read(args["ref"])
+        res = self.do_find(args)
+        return res
+
+    def do_press(self, args):
+        keys = args.get("keys")
+        if not keys:
+            return fail("press needs 'keys'.", "For example keys='ctrl+s'.")
+        scope, error = self._check_scope(args)
+        if error:
+            return error
+        if RISKY_KEYS.search(keys) and not self.approve(f"Press '{keys}' in {scope[0] or scope[1]}?"):
+            return self._refused()
+        res = self.desktop.press(keys, *scope, mode=self._mode(args))
+        return self._with_observation(res)
+
+    # ---------- helpers ----------
+
+    def _write(self, kind, args):
+        ref, text = args.get("ref"), args.get("text")
+        if not ref or text is None:
+            return fail(f"{kind} needs 'ref' and 'text'.", "Find the text field's ref with ui snapshot or find.")
+        fn = self.desktop.type_text if kind == "type" else self.desktop.set_value
+        res = fn(ref, text, self._mode(args))
+        if res["ok"]:
+            back = self.desktop.read(ref)
+            res["result"] = {"delivered": (res["result"] or {}).get("disposition", {}).get("delivery"),
+                             "field_now": (back.get("result") or {}).get("value") if back["ok"] else None}
+        return res
+
+    def _refs_by_name(self, scope):
+        snap = self.desktop.snapshot(*scope, interactive=True)
+        refs = {}
+        if snap["ok"]:
+            self._collect_refs(snap["result"]["tree"], refs)
+        return refs
+
+    def _collect_refs(self, node, refs):
+        if node.get("ref_id") and node.get("name"):
+            refs.setdefault(node["name"].lower(), node["ref_id"])
+            self.ref_names[node["ref_id"]] = node["name"]
+        for child in node.get("children", []):
+            self._collect_refs(child, refs)
+
+    def _remember(self, text, tree):
+        self._collect_refs(tree, {})
+        return text
+
+    def _approve_click(self, ref):
+        name = self.ref_names.get(ref)
+        if name is None:
+            return self.approve(f"Click an element the agent has not seen ({ref})?")
+        if RISKY_CLICK.search(name):
+            return self.approve(f"Click '{name}'?")
+        return True
+
+    def _refused(self):
+        return fail("The user did not approve this action.",
+                    "Respect the answer: do not try another way to do the same thing. "
+                    "Finish with success=false and explain, or ask_user.")
+
+    def _with_observation(self, res):
+        """After an action, show what the window says now."""
+        if not res["ok"] or not any(self.scope):
+            return res
+        snap = self.desktop.snapshot(*self.scope)
+        if snap["ok"]:
+            res["observation"] = visible_texts(snap["result"]["tree"])
+        return res

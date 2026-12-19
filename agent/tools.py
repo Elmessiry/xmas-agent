@@ -1,0 +1,158 @@
+"""Tools the model can call. Each returns {ok, result, error, hint} and never raises
+(except Stopped, which ends the run on purpose)."""
+import os
+
+from agent import safety
+from agent.stop import Stopped
+from agent.ui_tool import UiTool
+from desktop.base import fail, ok
+
+
+def ask_user_console(question):
+    print(f"\n*** AGENT ASKS: {question}")
+    return input("    Your answer: ").strip()
+
+
+ask_user_fn = ask_user_console  # the UI bar or the benchmark can replace this
+
+
+class Tools:
+    def __init__(self, desktop, task, workdir, ui_mode="auto"):
+        self.desktop = desktop
+        self.workdir = workdir
+        self.ui = UiTool(desktop, task, self.approve, ui_mode)
+        self.user_refused = False  # after one "no", every later risky action is refused too
+
+    def run(self, name, args):
+        handlers = {"shell": self.shell, "read_file": self.read_file, "write_file": self.write_file,
+                    "ui": self.ui.run, "ask_user": self.ask_user}
+        if name not in handlers:
+            return fail(f"Unknown tool '{name}'.", f"Use one of: {', '.join(handlers)}, finish.")
+        try:
+            return handlers[name](args)
+        except Stopped:
+            raise
+        except Exception as e:  # no exception ends a run
+            return fail(f"{name} crashed: {type(e).__name__}: {e}", "Try different arguments or another tool.")
+
+    # ---------- approvals ----------
+
+    def approve(self, question):
+        if self.user_refused:
+            return False
+        approved, _ = safety.ask_approval(question)
+        self.user_refused = not approved
+        return approved
+
+    def refused(self):
+        return fail("The user did not approve this action.",
+                    "Respect the answer: do not try another way to do the same thing. "
+                    "Finish with success=false and explain, or ask_user.")
+
+    # ---------- shell ----------
+
+    def shell(self, args):
+        command = args.get("command") or ""
+        if not command.strip():
+            return fail("Empty command.", "Pass a PowerShell command.")
+        risk = safety.shell_risk(command)
+        if risk and not self.approve(f"Run PowerShell ({risk}):\n    {command}"):
+            return self.refused()
+        timeout = min(int(args.get("timeout_s") or 30), 120)
+        return self.desktop.shell(command, self.workdir, timeout)
+
+    # ---------- files ----------
+
+    def path(self, p):
+        p = os.path.expandvars(os.path.expanduser(p or ""))
+        return os.path.normpath(p if os.path.isabs(p) else os.path.join(self.workdir, p))
+
+    def read_file(self, args):
+        path = self.path(args.get("path"))
+        if not os.path.exists(path):
+            return fail(f"Not found: {path}", "Check the name with shell Get-ChildItem. If it really does not "
+                        "exist and the task needs it, finish with success=false.")
+        if os.path.isdir(path):
+            return ok({"folder": path, "entries": sorted(os.listdir(path))[:200]})
+        start = int(args.get("start") or 0)
+        text = read_pdf(path) if path.lower().endswith(".pdf") else read_text(path)
+        part = text[start:start + 2800]
+        more = len(text) - start - len(part)
+        return ok({"path": path, "text": part, "more_chars": more,
+                   "next_start": start + len(part) if more > 0 else None})
+
+    def write_file(self, args):
+        path = self.path(args.get("path"))
+        mode = args.get("mode") or "create"
+        content = args.get("content") or ""
+        exists = os.path.exists(path)
+        if mode == "create" and exists:
+            return fail(f"{path} already exists.", "Use mode='append' to add to it, or mode='overwrite' "
+                        "(needs the user's approval).")
+        if mode == "overwrite" and exists and not self.approve(f"Overwrite existing file {path}?"):
+            return self.refused()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if mode == "append" and exists:
+            old = read_text(path)
+            if old and not old.endswith("\n"):
+                content = "\n" + content
+        with open(path, "a" if mode == "append" else "w", encoding="utf-8", newline="\r\n") as f:
+            f.write(content)
+        now = read_text(path)
+        return ok({"path": path, "chars": len(now), "file_ends_with": now[-300:]})
+
+    # ---------- user ----------
+
+    def ask_user(self, args):
+        answer = ask_user_fn(args.get("question") or "?")
+        return ok({"answer": answer})
+
+    # ---------- finish: evidence checked in code ----------
+
+    def check_evidence(self, evidence):
+        """Return a list of problems; empty means every check passed."""
+        problems = []
+        if not evidence:
+            return ["success needs evidence (file_exists, file_contains or ui_text)"]
+        for e in evidence:
+            problem = self._check_one(e)
+            if problem:
+                problems.append(problem)
+        return problems
+
+    def _check_one(self, e):
+        kind, text = e.get("kind"), (e.get("text") or "")
+        if kind in ("file_exists", "folder_exists"):
+            path = self.path(e.get("path"))
+            return None if os.path.exists(path) else f"{path} does not exist"
+        if kind == "file_contains":
+            path = self.path(e.get("path"))
+            if not os.path.isfile(path):
+                return f"{path} is not a file"
+            content = read_pdf(path) if path.lower().endswith(".pdf") else read_text(path)
+            return None if _norm(text) in _norm(content) else f"{path} does not contain {text!r}"
+        if kind == "ui_text":
+            res = self.desktop.find(app=self.desktop.resolve(e.get("app")), text=text)
+            found = res["ok"] and res["result"].get("matches")
+            return None if found else f"{e.get('app')} does not show {text!r}"
+        return f"unknown evidence kind {kind!r}"
+
+
+def _norm(s):
+    return " ".join(str(s).lower().split())
+
+
+def read_text(path):
+    raw = open(path, "rb").read()
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):  # UTF-16 (PowerShell 5 "Unicode")
+        return raw.decode("utf-16")
+    try:
+        return raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return raw.decode("cp1252", errors="replace")
+
+
+def read_pdf(path):
+    from pypdf import PdfReader
+    pages = PdfReader(path).pages
+    return "\n".join(f"--- page {i + 1} ---\n{p.extract_text() or ''}" for i, p in enumerate(pages))
