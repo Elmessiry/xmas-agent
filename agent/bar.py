@@ -21,6 +21,8 @@ from agent.stop import STOP, sleep, start_watcher
 from desktop import get_desktop
 
 OUTLINE_SECONDS = 0.5
+APPROVAL_TIMEOUT = 120   # seconds; no answer = "nobody answered" (not a "no")
+QUESTION_TIMEOUT = 300   # hand-overs (e.g. "please sign in") get more time
 BG, FG, DIM = "#1e1e1e", "#e6e6e6", "#8a8a8a"
 
 
@@ -31,6 +33,10 @@ class Bar:
         start_watcher(self.desktop.esc_down)
         self.events = queue.Queue()   # worker -> window
         self.answer = queue.Queue()   # window -> worker (approvals and questions)
+        self.tasks = queue.Queue()    # window -> worker (tasks to run)
+        # One worker thread for all runs: the browser stays open between runs, and it may only be
+        # used from the thread that started it.
+        threading.Thread(target=self.worker, daemon=True).start()
         self.running = False
         self.build_window()
         self.build_outline()
@@ -107,7 +113,11 @@ class Bar:
         self.log.delete("1.0", "end")
         self.write(f"Task: {task}\n", "dim")
         self.status.config(text="Running... (Stop or Esc twice to end)")
-        threading.Thread(target=self.work, args=(task,), daemon=True).start()
+        self.tasks.put(task)
+
+    def worker(self):
+        while True:
+            self.work(self.tasks.get())
 
     def work(self, task):
         """Worker thread: run the agent, send every event to the window."""
@@ -168,7 +178,20 @@ class Bar:
             self.reply.pack(side="left", fill="x", expand=True)
             self.send_btn.pack(side="left", padx=6)
         self.ask_frame.pack(fill="x", padx=8, pady=(0, 6), after=self.top)
+        self.get_attention()
+
+    def get_attention(self):
+        """Bring the bar to the front, flash it in the taskbar and beep, so a question is never missed."""
+        self.root.deiconify()
+        self.root.lift()
+        self.root.focus_force()
         self.root.bell()
+        try:
+            hwnd = ctypes.windll.user32.GetParent(self.root.winfo_id())
+            ctypes.windll.user32.FlashWindow(hwnd, True)
+            ctypes.windll.user32.MessageBeep(0x30)  # the Windows "exclamation" sound
+        except Exception:
+            pass
 
     def on_outline(self, rect):
         x, y, w, h = (int(v) for v in rect)
@@ -182,13 +205,26 @@ class Bar:
     # ---------- called from the worker thread (they wait for the window) ----------
 
     def ask_approval(self, question):
+        """True / False, or None when nobody answered in time."""
         self.events.put(("ask", (question, True)))
-        return self.answer.get() is True
+        try:
+            return self.answer.get(timeout=APPROVAL_TIMEOUT) is True
+        except queue.Empty:
+            self.events.put(("unanswered", None))
+            return None
 
     def ask_question(self, question):
         self.events.put(("ask", (question, False)))
-        answer = self.answer.get()
+        try:
+            answer = self.answer.get(timeout=QUESTION_TIMEOUT)
+        except queue.Empty:
+            self.events.put(("unanswered", None))
+            return "(nobody answered)"
         return answer if isinstance(answer, str) else ""
+
+    def on_unanswered(self, _):
+        self.hide_ask()
+        self.write("No answer in time: the agent will not do that step.\n", "fail")
 
     def show_outline(self, x, y, w, h):
         self.events.put(("outline", (x, y, w, h)))

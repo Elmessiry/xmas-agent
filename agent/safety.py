@@ -20,17 +20,28 @@ RISKY_PATTERNS = [
     r"\bformat-volume\b", r"\bcopy-item\b", r"\b(copy|cp|cpi)\b",
     r"\b(new-item|ni)\b(?![^|;\n]*-itemtype\s+directory)[^|;\n]*-force\b",  # -Force on a folder is harmless
     r"\b(move-item|mv|mi|rename-item|ren)\b[^|;\n]*-force\b",
-    r"\b(set|new|remove)-itemproperty\b", r"\bset-item\b", r"\breg\b", r"\bset-executionpolicy\b",
+    r"\b(set|new|remove)-itemproperty\b", r"\bset-item\b", r"\bset-executionpolicy\b",
     r"\bstop-(process|computer|service)\b", r"\brestart-", r"\b(install|uninstall|update)-", r"\bwinget\b",
     r"\bchoco\b", r"\bnpm\s+(i|install)\b", r"\bpip\s+install\b", r"\bsend-mailmessage\b",
     r"-method\s+(post|put|delete|patch)\b", r"\binvoke-expression\b", r"\biex\b", r"-verb\s+runas\b",
-    r"-encodedcommand\b", r"\bschtasks\b", r"\bnetsh\b", r"\bset-date\b", r"\b(enable|disable)-",
+    r"-encodedcommand\b", r"\bschtasks\b", r"\bset-date\b", r"\b(enable|disable)-",
     r"\bshutdown\b", r"::(delete|copy|replace)\w*", r"(^|[;|{(]\s*)&\s",
 ]
 
-# Programs that can run anything: risky wherever they appear, even inside strings.
-RISKY_ANYWHERE = re.compile(r"\b(cmd|powershell|pwsh|wscript|cscript|mshta|rundll32|regsvr32|msiexec|"
-                            r"bitsadmin|certutil)(\.exe)?\b")
+# Programs that can run anything: risky when they are run (as a command, or started by Start-Process / &).
+RUNNERS = {"cmd", "powershell", "pwsh", "wscript", "cscript", "mshta", "rundll32", "regsvr32", "msiexec",
+           "bitsadmin", "certutil"}
+STARTED = re.compile(r"(start-process|saps|start|invoke-item|ii|&)\s+(-filepath\s+)?['\"]?[^'\"\s]*?\b("
+                     + "|".join(RUNNERS) + r")(\.exe)?\b")
+
+# System tools: harmless when they only read (left), settings changes otherwise (asked as "settings").
+READ_ONLY_USE = {
+    "powercfg": r"^[/-](l|list|getactivescheme|q|query|a|availablesleepstates|requests)\b", "reg": r"^query\b",
+    "netsh": r"^.*\bshow\b", "wmic": r"^.*\bget\b", "bcdedit": r"^(/enum)?\s*$",
+    "ipconfig": r"^(/all)?\s*$", "systeminfo": "", "whoami": "", "hostname": "", "tasklist": "", "where": "",
+    "netstat": "", "nslookup": "", "ping": "", "driverquery": "", "getmac": "", "ver": "",
+}
+SETTING_TOOLS = {"powercfg", "reg", "netsh", "wmic", "bcdedit"}
 
 # PowerShell verbs that only read or format data.
 SAFE_VERBS = {"get", "test", "measure", "select", "sort", "group", "where", "foreach", "format", "convertto",
@@ -54,10 +65,11 @@ STRING = re.compile(r"'[^']*'|\"[^\"]*\"")
 def shell_risk(command):
     """Return None if the command is safe, else a reason why it needs approval."""
     low = command.lower()
-    m = RISKY_ANYWHERE.search(low)
-    if m:
-        return f"risky: runs '{m.group(0)}'"
-    code = STRING.sub("''", low)  # text in quotes (URLs, messages) is data, not commands
+    code = STRING.sub("''", low)  # text in quotes (URLs, messages, filters) is data, not commands
+    m = STARTED.search(low)
+    runner = next((w for w, _ in _statements(code) if w.removesuffix(".exe") in RUNNERS), None)
+    if m or runner:
+        return f"risky: runs '{m.group(0) if m else runner}'"
     for pattern in SHELL_WRITE_PATTERNS:
         m = re.search(pattern, code)
         if m:
@@ -66,6 +78,11 @@ def shell_risk(command):
         m = re.search(pattern, code)
         if m:
             return f"risky: '{m.group(0).strip()}'"
+    for word, rest in _statements(code):
+        if word in READ_ONLY_USE and not re.match(READ_ONLY_USE[word], rest):
+            if word in SETTING_TOOLS:
+                return f"risky: settings '{word} {rest[:40]}'".strip()
+            return f"unknown commands: {word} {rest[:40]}"
     defined = set(re.findall(r"\bfunction\s+([\w-]+)", code))  # functions defined in this same command
     unknown = sorted({w for w in _command_words(code) if not _is_safe(w) and w not in defined})
     if unknown:
@@ -74,21 +91,25 @@ def shell_risk(command):
 
 
 def _is_safe(word):
-    return word in SAFE_WORDS or ("-" in word and word.split("-")[0] in SAFE_VERBS)
+    return word in SAFE_WORDS or word in READ_ONLY_USE or ("-" in word and word.split("-")[0] in SAFE_VERBS)
 
 
-def _command_words(code):
-    """The first word of each pipeline/statement part: that is the command being run."""
-    words = []
-    for part in re.split(r"[|;{}()]|&&", code):
+def _statements(code):
+    """(command word, rest of the statement) for each pipeline/statement part: that is what gets run."""
+    found = []
+    for part in re.split(r"[|;{}()\n]|&&", code):
         part = re.sub(r"^\s*\$[\w:]+\s*[-+]?=\s*", "", part).strip()  # drop "$x = " in front
         if not part or part.startswith(("$", "'", '"', "-", "[", "@", "#", ".", ",")) or re.match(r"^\d", part) \
                 or re.match(r"^[a-z_]\w*\s*=(?!=)", part):  # "key = value" in a hashtable is not a command
             continue
-        m = WORD.match(part)
+        m = re.match(r"([a-z][\w.]*(?:-[a-z]+)?)(?=[\s|;(]|$)", part)
         if m:
-            words.append(m.group(1))
-    return words
+            found.append((m.group(1), part[m.end():].strip()))
+    return found
+
+
+def _command_words(code):
+    return [word.removesuffix(".exe") for word, _ in _statements(code)]
 
 
 SECRET = re.compile(
@@ -103,7 +124,7 @@ def redact(text):
 
 def console_approver(question):
     """Ask in the terminal. Anything but 'y' or 'yes' means no."""
-    print(f"\n*** APPROVAL NEEDED: {question}")
+    print(f"\a\n*** APPROVAL NEEDED: {question}")  # \a: the terminal beeps
     try:
         answer = input("    Approve? [y/N] ").strip().lower()
     except EOFError:  # no keyboard attached: treat as "no"
@@ -125,6 +146,20 @@ RISK_KINDS = [  # first match wins; a "no" blocks the whole kind for the rest of
 ]
 
 
+# Kinds of risky action that the task's own words already allow. Deleting, installing, sending and buying
+# are never covered: they always ask (they cannot be undone or cost money).
+TASK_CONSENT = {
+    "overwrite": r"\b(replace|overwrite|move|rename|sort|organi[sz]e|tidy|copy|update|change|edit)\b",
+    "settings": r"\b(turn\s+(on|off)|switch|enable|disable|set|change|activate|deactivate)\b",
+    "run program": r"\b(run|execute)\b",
+}
+
+
+def covered_by_task(kind, task):
+    """True if the task itself asks for this kind of action, so asking again would be pointless."""
+    return bool(TASK_CONSENT.get(kind)) and bool(re.search(TASK_CONSENT[kind], task, re.I))
+
+
 def risk_kind(question):
     """Which kind of risky action a question is about, e.g. 'delete' or 'install'."""
     low = question.lower().split("\n")[0].replace("run powershell", "")  # the reason, not the whole command
@@ -135,7 +170,7 @@ def risk_kind(question):
 
 
 def ask_approval(question):
-    """Ask the user. Returns (approved, seconds spent waiting)."""
+    """Ask the user. Returns (True / False / None = nobody answered, seconds spent waiting)."""
     global waited_seconds
     start = time.time()
     approved = approver(question)

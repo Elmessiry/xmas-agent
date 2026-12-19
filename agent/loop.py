@@ -39,8 +39,8 @@ class Config:
 def task_message(task, workdir, use_lessons=True):
     now = time.strftime("%A %Y-%m-%d %H:%M")
     hint = lessons.as_hint(task) if use_lessons else ""
-    return (f"Task: {task}\n\nContext: now is {now} (local time). Working folder: {workdir}. "
-            f"User profile: {os.path.expanduser('~')}.{hint}")
+    return (f"Task: {task}\n\nContext: now is {now} (local time). Working folder for file tasks: {workdir} "
+            f"(only look there when the task is about files). User profile: {os.path.expanduser('~')}.{hint}")
 
 
 class Run:
@@ -48,6 +48,7 @@ class Run:
         self.task, self.config, self.on_event = task, config, on_event
         self.llm = LLM(config)
         self.tools = Tools(desktop, task, config.workdir, config.ui_mode)
+        self.tools.on_note = lambda text: self.event("consent", text)
         self.log = StepLog(os.path.join(ROOT, "logs"))
         self.messages = [{"role": "system", "content": SYSTEM},
                          {"role": "user", "content": task_message(task, config.workdir, config.use_lessons)}]
@@ -62,6 +63,8 @@ class Run:
         self.trouble = 0          # turns in a row with a failure -> more thinking
         self.achieved = []        # short notes of what worked, for an honest report
         self.call_log = []        # every call as "tool args -> ok/FAIL", for learning a lesson
+        self.reads = []           # (tool, args, change count, result) of successful look-only calls
+        self.changes = 0          # how many calls so far may have changed something
         self.fail_kinds = {}      # "tool: error without details" -> count, to stop variants of one mistake
         self.finish_tries = 0     # lessons are learned only when the first finish passes (a clean run)
         self.result = None        # set by finish
@@ -171,8 +174,11 @@ class Run:
             result = fail("Blocked: this exact call already failed twice.", "Choose a different approach.")
         elif name == "finish":
             result = self.finish(args)
+        elif (repeat := self.repeated_read(name, args)) is not None:
+            result = repeat
         else:
             result = self.tools.run(name, args)
+            self.remember_read(name, args, result)
             if result["ok"] and name not in ("write_file", "ask_user"):  # data the agent fetched, not wrote
                 self.tools.seen.append(json.dumps(result.get("result"), ensure_ascii=False, default=str))
         self.call_log.append(f"{name} {_short(args, 120)} -> {'ok' if result['ok'] else 'FAIL'}")
@@ -185,6 +191,45 @@ class Run:
                    f"({time.time() - t:.1f}s) {_short(result.get('error') or result.get('observation') or '')}",
                    args=args, result=result)
         return result
+
+    # ---------- no repeated work ----------
+
+    def is_read(self, name, args):
+        """Calls that only look: repeating them without any change in between gives the same answer."""
+        action = args.get("action")
+        if name == "read_file":
+            return True
+        if name == "browser":
+            return action in ("search", "open", "read", "find_text")
+        if name == "ui":
+            return action in ("snapshot", "find", "read", "windows")
+        if name == "shell":
+            return safety.shell_risk(args.get("command") or "") is None
+        return False
+
+    def remember_read(self, name, args, result):
+        if not self.is_read(name, args):
+            self.changes += 1  # anything else may have changed the screen, a file or a page
+        elif result["ok"]:
+            self.reads.append((name, args, self.changes, result))
+
+    def repeated_read(self, name, args):
+        """The earlier result if this read was already done and nothing changed since; else None."""
+        if not self.is_read(name, args):
+            return None
+        for old_name, old_args, changes, result in self.reads:
+            if old_name != name or changes != self.changes:
+                continue
+            same = old_args == args
+            if name == "browser" and args.get("action") == "search" and old_args.get("action") == "search":
+                a, b = _query_words(old_args.get("text")), _query_words(args.get("text"))
+                same = same or len(a & b) >= 0.6 * max(1, len(a | b))
+            if same:
+                self.event("replan", f"repeat skipped: {name} {_short(args, 60)}")
+                return {"ok": True, "result": result.get("result"), "error": None,
+                        "hint": "You already did this (or nearly the same) and nothing changed since. "
+                                "This is the earlier result: use it, do not repeat."}
+        return None
 
     def warn_if_repeated(self, name, result):
         """The same kind of failure twice (even with different arguments): say so plainly, think harder."""
@@ -284,6 +329,10 @@ class Run:
     def event(self, kind, text, **data):
         self.log.write(kind, text=text, **data)
         self.on_event(f"[{kind}] {text}")
+
+
+def _query_words(text):
+    return {w for w in re.findall(r"\w+", (text or "").lower()) if len(w) > 1}
 
 
 def _short(value, n=90):

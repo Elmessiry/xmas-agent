@@ -2,6 +2,7 @@
 PowerShell, and reading the Esc key."""
 import ctypes
 import json
+import re
 import os
 
 from dotenv import load_dotenv
@@ -39,6 +40,16 @@ class WindowsDesktop(AgentDesktop):
             except (TypeError, KeyError, json.JSONDecodeError):
                 self._start_apps = {}
         return self._start_apps
+
+    def launch(self, app, args=None, mode="auto"):
+        """Settings pages (ms-settings:...) and other links open through Windows itself; apps go to agent-desktop."""
+        if re.match(r"^[a-z][a-z0-9.+-]*:(?![\\/])", app or "", re.I) or (app or "").lower() in ("control", "control.exe"):
+            command = f"Start-Process '{app}'" + (f" -ArgumentList '{' '.join(args)}'" if args else "")
+            res = self.shell(command, ROOT, 15)
+            if not res["ok"]:
+                return res
+            return ok({"app": None, "window_id": None, "title": None, "opened_by_windows": True})
+        return super().launch(app, args, mode)
 
     def launch_id(self, app):
         name = app.lower()

@@ -57,6 +57,17 @@ def as_hint(task):
            "\n".join(f"- {lesson}" for lesson in found)
 
 
+def remember_refusal(task, kind, question):
+    """The user said "no": similar tasks get an 'avoid' hint. Only the user's own answer creates this."""
+    reason = question.splitlines()[0][:120]
+    lesson = (f"Avoid: the user refused a '{kind}' step here ({reason}). Find a way without it, "
+              f"or ask once and accept the answer.")
+    items = load()
+    if not any(i.get("lesson") == lesson and i.get("task") == task for i in items):
+        items.append({"task": task, "lesson": lesson, "avoid": True, "date": time.strftime("%Y-%m-%d %H:%M")})
+        json.dump(items[-MAX_LESSONS:], open(PATH, "w", encoding="utf-8"), indent=1, ensure_ascii=False)
+
+
 def learn(llm, task, calls, modes):
     """Ask the model for a lesson and store it. calls: short 'tool args -> ok/FAIL' lines."""
     summary = f"Task: {task}\nTool calls in order:\n" + "\n".join(calls[-25:])

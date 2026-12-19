@@ -1,8 +1,13 @@
-"""The 'browser' tool: a visible Microsoft Edge driven by Playwright.
+"""The 'browser' tool: a visible Chrome (or Edge) driven by Playwright.
+
+It has its own profile folder (.chrome-profile): sign in there once with browser-login.cmd and the
+agent can use those logins and Chrome's saved passwords. Your everyday Chrome profile is not touched.
+The browser stays open after a run (one per program), so you can see where the agent ended.
 
 The model never sees HTML. It sees the page title, URL, readable text and a
 numbered list of clickable/typeable elements, e.g.  [3] button "Search".
 """
+import atexit
 import os
 import re
 import urllib.parse
@@ -29,7 +34,8 @@ ELEMENTS_JS = """() => {
     const r = el.getBoundingClientRect(), st = getComputedStyle(el);
     if (r.width < 1 || r.height < 1 || st.visibility === 'hidden' || st.display === 'none') continue;
     i++; el.setAttribute('data-da', i);
-    const label = (el.innerText || el.value || el.getAttribute('aria-label') || el.placeholder || el.title || el.name || '')
+    const secret = el.type === 'password';  // never show a password, not even its length
+    const label = (el.innerText || (secret ? '' : el.value) || el.getAttribute('aria-label') || el.placeholder || el.title || el.name || '')
       .trim().replace(/\\s+/g, ' ').slice(0, 60);
     const kind = el.tagName.toLowerCase() + (el.type && el.tagName !== 'BUTTON' ? ':' + el.type : '');
     out.push(`[${i}] ${kind} "${label}"`);
@@ -39,19 +45,39 @@ ELEMENTS_JS = """() => {
 }"""
 
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CHANNEL = os.environ.get("DESK_AGENT_BROWSER", "chrome").lower()  # chrome (default) or msedge
+PROFILE = os.path.join(ROOT, ".chrome-profile" if CHANNEL == "chrome" else ".browser-profile")
+_shared = None
+
+
+def shared_browser():
+    """One browser per program: it stays open between runs and closes when the program ends."""
+    global _shared
+    if _shared is None:
+        _shared = BrowserTool()
+        atexit.register(_shared.close)
+    return _shared
+
+
 class BrowserTool:
     def __init__(self):
         self._pw = self._browser = self.page = None
         self.labels = {}  # element number -> label, for the approval check
 
     def _open_page(self):
+        if self.page is not None and self.page.is_closed():  # the user closed the window: start again
+            self.close()
         if self.page is None:
             from playwright.sync_api import sync_playwright
             self._pw = sync_playwright().start()
-            # A separate, persistent Edge profile: cookie choices are remembered, the user's own profile is untouched.
-            profile = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".browser-profile")
-            self._browser = self._pw.chromium.launch_persistent_context(
-                profile, channel="msedge", headless=False, viewport={"width": 1280, "height": 900})
+            try:
+                self._browser = self._pw.chromium.launch_persistent_context(
+                    PROFILE, channel=CHANNEL, headless=False, viewport={"width": 1280, "height": 900})
+            except Exception:
+                self.close()
+                raise RuntimeError("The agent's browser profile is in use. Close the Chrome window opened by "
+                                   "browser-login.cmd, then try again.")
             self.page = self._browser.pages[0] if self._browser.pages else self._browser.new_page()
         return self.page
 
@@ -138,11 +164,37 @@ class BrowserTool:
         if not args.get("element"):
             return fail("type needs 'element' (its number from the elements list).", "Use the [n] number shown.")
         locator, _ = self._target({"element": args["element"]})
+        if locator.get_attribute("type", timeout=3000) == "password":
+            return fail("The agent never types passwords.", "Use action use_saved_login (Chrome's saved password), "
+                        "or hand the sign-in to the user with ask_user.")
         locator.fill(args.get("text") or "", timeout=8000)
         if args.get("submit"):
             locator.press("Enter")
             self._settle()
         return ok(self.observe())
+
+    def do_use_saved_login(self, args, approve):
+        """Let Chrome's password manager fill the login form on this page. The agent never sees the password."""
+        host = urllib.parse.urlparse(self.page.url).hostname or "this site"
+        field = self.page.locator("input[type=email], input[autocomplete=username], input[type=text], "
+                                  "input[type=password]").first
+        if not field.count():
+            return fail("No login field on this page.", "Open the site's sign-in page first.")
+        if not approve(f"Sign in to {host} with your saved login from the browser's password manager?"):
+            return fail("The user did not approve this action.", "Finish with success=false and explain.")
+        field.click(timeout=5000)           # Chrome shows its saved logins under the focused field
+        self.page.wait_for_timeout(700)
+        self.page.keyboard.press("ArrowDown")
+        self.page.keyboard.press("Enter")   # picks the first saved login
+        self.page.wait_for_timeout(700)
+        filled = self.page.evaluate("() => [...document.querySelectorAll('input')].some("
+                                    "i => i.type !== 'password' && i.value && /@|user|mail|login/i.test("
+                                    "(i.name || '') + (i.type || '') + (i.autocomplete || '') + i.value))")
+        if not filled:
+            return fail("The browser did not fill a saved login here.", "Hand the sign-in to the user with "
+                        "ask_user ('Your turn: please sign in in the browser, then answer done').")
+        return ok({"note": "Saved login filled by the browser. Click the sign-in / next button to continue.",
+                   **self.observe()})
 
     def do_back(self, args, approve):
         self.page.go_back(wait_until="domcontentloaded", timeout=15000)

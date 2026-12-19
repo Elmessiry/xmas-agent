@@ -8,3 +8,4 @@ tests/.expected.json
 tests/results/
 .browser-profile/
 lessons.json
+.chrome-profile/

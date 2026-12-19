@@ -4,8 +4,8 @@ import os
 import re
 import time
 
-from agent import safety
-from agent.browser_tool import BrowserTool
+from agent import lessons, safety
+from agent.browser_tool import shared_browser
 from agent.stop import Stopped
 from agent.ui_tool import EDITOR_APPS, UiTool, render_tree, tree_matches
 from desktop.base import fail, ok
@@ -64,8 +64,11 @@ class Tools:
         self.task = task
         self.started = time.time()  # files changed after this were changed by this run
         self.roots = task_roots(task, workdir)  # where shell and file tools may look
-        self.browser = BrowserTool()
+        self.browser = shared_browser()  # stays open after the run
         self.ui.scope_check = self.out_of_scope  # files opened in apps follow the same folder rule
+        self.changed_by_shell = False
+        self.unanswered = False  # the last approval question got no answer in time
+        self.on_note = lambda text: None  # the run logs notes (e.g. "covered by the task") through this
         self.refused_kinds = set()  # kinds of action the user said "no" to: refused again without asking
 
     def run(self, name, args):
@@ -83,7 +86,7 @@ class Tools:
             return fail(f"{name} crashed: {type(e).__name__}: {e}", "Try different arguments or another tool.")
 
     def close(self):
-        self.browser.close()
+        pass  # the browser stays open so the user sees the result; it closes with the program
 
     # ---------- approvals ----------
 
@@ -93,12 +96,20 @@ class Tools:
         kind = safety.risk_kind(question)
         if kind in self.refused_kinds:
             return False
+        if safety.covered_by_task(kind, self.task):
+            self.on_note(f"covered by the task ({kind}): {question.splitlines()[0][:120]}")
+            return True
         approved, _ = safety.ask_approval(question)
-        if not approved and destructive:
-            self.refused_kinds.add(kind)
-        return approved
+        self.unanswered = approved is None
+        if approved is False and destructive:
+            self.refused_kinds.add(kind)  # a real "no": the same kind is refused for the rest of the run
+            lessons.remember_refusal(self.task, kind, question)  # and similar tasks later avoid it
+        return bool(approved)
 
     def refused(self):
+        if self.unanswered:
+            return fail("Nobody answered the approval question in time.",
+                        "Do not retry it. Finish with success=false and say that this step needs the user's approval.")
         return fail("The user did not approve this action.",
                     "Respect the answer: do not try another way to do the same thing. "
                     "Finish with success=false and explain, or ask_user.")
@@ -125,7 +136,10 @@ class Tools:
                                      destructive=not risk.startswith("unknown")):
             return self.refused()
         timeout = min(int(args.get("timeout_s") or 15), 120)
-        return self.desktop.shell(command, self.workdir, timeout)
+        res = self.desktop.shell(command, self.workdir, timeout)
+        if risk and res["ok"]:
+            self.changed_by_shell = True  # an approved (or task-covered) change ran: shell_check may prove it
+        return res
 
     # ---------- files ----------
 
@@ -242,6 +256,8 @@ class Tools:
             return self._changed_now(path) or self._changed_now(os.path.dirname(path))
         if kind == "file_missing":
             return self._changed_now(os.path.dirname(self.path(e.get("path"))))
+        if kind == "shell_check":
+            return self.changed_by_shell
         return False
 
     def _changed_now(self, path):
@@ -272,6 +288,13 @@ class Tools:
             found = snap["ok"] and (tree_matches(snap["result"]["tree"], text)
                                     or matches(text, render_tree(snap["result"]["tree"], cap=100000)))
             return None if found else f"{app} does not show {text!r}"
+        if kind == "shell_check":  # a read-only command the code runs now; its output must contain the text
+            command = e.get("command") or ""
+            if safety.shell_risk(command):
+                return "shell_check needs a read-only command (one that changes nothing)"
+            res = self.desktop.shell(command, self.workdir, 20)
+            out = (res.get("result") or {}).get("stdout", "") if res["ok"] else ""
+            return None if matches(text, out) else f"{command!r} does not show {text!r} (it shows: {out[:150]!r})"
         if kind == "seen_text":  # an answer: its key fact must appear in data a tool returned this run
             if len(" ".join(_words(text))) < 2:
                 return "seen_text needs the key fact of the answer, e.g. a number or name"

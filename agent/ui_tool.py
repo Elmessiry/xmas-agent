@@ -9,6 +9,7 @@ import io
 import math
 import os
 import re
+from agent import stop
 import time
 
 from PIL import Image
@@ -102,7 +103,8 @@ def tree_matches(tree, text, limit=15):
 
 # A task that asks to change something; its evidence must show a change made by this run.
 ACTION_TASK = re.compile(r"\b(save|write|create|make|add|put|append|move|rename|delete|remove|empty|clear|copy|"
-                         r"sort|organi[sz]e|tidy|replace|change|update|edit|fill|download|insert)\b",
+                         r"sort|organi[sz]e|tidy|replace|change|update|edit|fill|download|insert|"
+                         r"turn\s+(on|off)|switch|enable|disable|activate|deactivate)\b",
                          re.I)
 
 
@@ -190,18 +192,42 @@ class UiTool:
             return fail(f"{filled[0]} was already filled with write_file, but the task says to write it in "
                         f"{', '.join(sorted(editors))}.", "Overwrite it with empty content (write_file mode="
                         "overwrite, content ''), open it in the app, type the text there and save with ctrl+s.")
+        before = self._window_ids()
         res = self.desktop.launch(app, args.get("args"), self._mode(args))
         if not res["ok"]:
             return res
         self.own_files.update(os.path.basename(a).lower() for a in args.get("args") or [] if "." in a)
         info = res["result"]
+        new = self._new_windows(before, wait=not info.get("window_id"))
+        for w in new:  # windows that appeared because of our launch (Settings, Control Panel, helpers) are ours
+            self.window_apps[w["id"]] = w["app"]
+            self._allow(w["app"], (w["app"] or "").rsplit(".", 1)[0])
+        if not info.get("window_id") and new:
+            info.update(app=new[0]["app"], window_id=new[0]["id"], title=new[0]["title"])
+        if not info.get("window_id"):
+            return fail(f"{app} was started, but no new window appeared.", "Check ui windows, or try another way.")
+        info.pop("opened_by_windows", None)
         self._allow(app, info["app"], info["app"].rsplit(".", 1)[0])
         self.window_apps[info["window_id"]] = info["app"]
-        self.scope = (info["app"], None)
+        self.scope = (info["app"], info["window_id"])  # the exact window: avoids "several windows match"
         snap = self.desktop.snapshot(app=info["app"], interactive=True)
         if snap["ok"]:
             info["controls"] = self._remember(render_tree(snap["result"]["tree"]), snap["result"]["tree"])
         return ok(info, mode=res.get("mode"))
+
+    def _window_ids(self):
+        res = self.desktop.windows()
+        return {w["id"] for w in res["result"]} if res["ok"] else set()
+
+    def _new_windows(self, before, wait=False):
+        """Windows that were not there before the launch. Waits up to 6 s when the launch reported none."""
+        deadline = time.time() + (6 if wait else 0)
+        while True:
+            res = self.desktop.windows()
+            new = [w for w in (res["result"] if res["ok"] else []) if w["id"] not in before and not w.get("minimized")]
+            if new or time.time() >= deadline:
+                return new
+            stop.sleep(0.4)
 
     def do_windows(self, args):
         res = self.desktop.windows()

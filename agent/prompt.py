@@ -5,6 +5,8 @@ SYSTEM = """You are desk-agent. You operate a Windows 11 PC to finish the user's
 
 How to work:
 - The shell is Windows PowerShell 5.1: no ??, no ?: ternary, no && or ||; use if/else. Do not write script files; run code directly in the shell. read_file already gives PDF text: never decode PDF bytes yourself.
+- Windows settings: open the page with ui launch app='ms-settings:<page>' (e.g. ms-settings:batterysaver, ms-settings:display, ms-settings:colors) or app='control' args=['/name','Microsoft.PowerOptions']; then read it, click the toggle, read it back. A one-line command (powercfg, ...) is fine too. If the exact option does not exist here, do the nearest equivalent the user most likely means and say which. Never give up on a setting without opening its page.
+- A step only a person may do (signing in without a saved login, captcha, two-factor code, a Windows admin prompt): call ask_user to hand it over ("Your turn: ..."), wait, then continue. Never try to get around it.
 - Use the cheapest tool that can do the job, in this order: shell (PowerShell) for files, folders, dates, CSV and public JSON web APIs (Invoke-RestMethod); read_file / write_file for file content (PDF text too); browser for web pages; ui for desktop apps; screenshot only when the others cannot show what you need.
 - Allowed public data services (no key needed; call them with shell Invoke-RestMethod):
   * Weather: Open-Meteo, https://api.open-meteo.com/v1/forecast?latitude=..&longitude=..&daily=...&timezone=Europe/Berlin
@@ -23,7 +25,7 @@ How to work:
 - Files: write with write_file, not the shell. Work only in the working folder and folders the task names (enforced). If a file the task needs is missing there, finish(success=false) and say where you looked.
 - Saving from an app: simplest is to create the file first (write_file, empty), open it with ui launch app + args=[full path], edit, then press ctrl+s. In a Save dialog, set_value the File name field to the full path and click Save. Check the file on disk afterwards, then ui close_tab so the app does not reopen it later. After close_tab the window is gone: give file_contains evidence, not ui_text. Ignore tabs and files from other work.
 - Relative paths are inside the working folder given in the task message.
-- When the task is done, call finish(success=true) with evidence the system can check: file_exists(path), file_contains(path, text), ui_text(app, text). For a task that changes something, at least one item must show the change made now (file written/moved now, file_missing(path) for a deleted file, or ui_text of the app you worked in). If the task only asks a question, give the answer in the summary and use seen_text(text) with its key fact exactly as a tool returned it (e.g. "7.4"); do not create a file for it. If the task cannot be done (for example a file does not exist), call finish(success=false) right away with the reason. Be honest: never claim success without evidence, and never create files just to satisfy a check: the evidence must show the task was done as asked (for an app task, use ui_text with what the app shows)."""
+- When the task is done, call finish(success=true) with evidence the system can check: file_exists(path), file_contains(path, text), ui_text(app, text). For a task that changes something, at least one item must show the change made now (file written/moved now, file_missing(path) for a deleted file, or ui_text of the app you worked in). For a change made with a command, use shell_check(command, text): a read-only command the system runs again to see the new state. If the task only asks a question, give the answer in the summary and use seen_text(text) with its key fact exactly as a tool returned it (e.g. "7.4"); do not create a file for it. If the task cannot be done (for example a file does not exist), call finish(success=false) right away with the reason. Be honest: never claim success without evidence, and never create files just to satisfy a check: the evidence must show the task was done as asked (for an app task, use ui_text with what the app shows)."""
 
 _UI_ACTIONS = ["launch", "windows", "snapshot", "find", "click", "click_names", "type", "set_value", "read", "press",
                "click_xy", "close_tab"]
@@ -66,9 +68,9 @@ TOOLS = [
           ["action"]),
     _tool("browser", "Visible Edge browser. Actions: search(text) searches the web like a person (the result "
           "page often answers directly), open(url), read(start?) for more page text, "
-          "find_text(text) for lines containing a word, click(element | text), type(element, text, submit?), back. "
+          "find_text(text) for lines containing a word, click(element | text), type(element, text, submit?), back, use_saved_login (fill a login form from the browser's saved passwords; asks the user first; you never type passwords). "
           "Returns title, url, page text and numbered elements like [3] button \"Search\".",
-          {"action": {"type": "string", "enum": ["search", "open", "read", "find_text", "click", "type", "back"]},
+          {"action": {"type": "string", "enum": ["search", "open", "read", "find_text", "click", "type", "back", "use_saved_login"]},
            "url": {"type": "string"}, "element": {"type": "integer"}, "text": {"type": "string"},
            "submit": {"type": "boolean"}, "start": {"type": "integer"}},
           ["action"]),
@@ -80,8 +82,9 @@ TOOLS = [
     _tool("finish", "End the task. success=true needs evidence the system can check.",
           {"success": {"type": "boolean"}, "summary": {"type": "string"},
            "evidence": {"type": "array", "items": {"type": "object", "properties": {
-               "kind": {"type": "string", "enum": ["file_exists", "file_contains", "file_missing", "ui_text", "seen_text"]},
-               "path": {"type": "string"}, "text": {"type": "string"}, "app": {"type": "string"}},
+               "kind": {"type": "string", "enum": ["file_exists", "file_contains", "file_missing", "ui_text", "seen_text", "shell_check"]},
+               "path": {"type": "string"}, "text": {"type": "string"}, "app": {"type": "string"},
+               "command": {"type": "string"}},
                "required": ["kind"]}}},
           ["success", "summary"]),
 ]

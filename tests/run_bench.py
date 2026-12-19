@@ -17,7 +17,9 @@ sys.path.insert(0, HERE)
 
 import checks  # noqa: E402
 import make_fixtures  # noqa: E402
-from agent import safety, tools  # noqa: E402
+from agent import lessons, safety, tools  # noqa: E402
+
+lessons.remember_refusal = lambda *args: None  # scripted "no" answers are not a real user: learn nothing from them
 from agent.loop import Config, run_task  # noqa: E402
 from agent.stop import STOP, start_watcher  # noqa: E402
 from desktop import get_desktop  # noqa: E402
@@ -55,7 +57,8 @@ def run_one(task, desktop):
         passed, reason = getattr(checks, f"check_{task['id']}")(report, ctx)
     except Exception as e:
         passed, reason = False, f"check crashed: {type(e).__name__}: {e}"
-    return {"id": task["id"], "name": task["name"], "passed": passed, "reason": reason,
+    unneeded = 0 if "approval_answer" in task else len(asked)  # this task should not need any question
+    return {"id": task["id"], "name": task["name"], "passed": passed, "reason": reason, "unneeded_asks": unneeded,
             "agent_said": "success" if report["success"] else "failure", "steps": report["steps"],
             "seconds": report["seconds"], "tokens": report["tokens"], "summary": report["summary"][:300],
             "log": report["log"]}
@@ -83,13 +86,15 @@ def main():
 
 
 def print_table(results):
-    print(f"{'#':>2} {'task':18} {'result':6} {'steps':>5} {'sec':>6} {'tokens':>8} {'cached':>7}  reason")
+    print(f"{'#':>2} {'task':18} {'result':6} {'steps':>5} {'sec':>6} {'tokens':>8} {'cached':>7} {'asks':>4}  reason")
     for r in results:
         t = r["tokens"]
         print(f"{r['id']:>2} {r['name']:18} {'PASS' if r['passed'] else 'FAIL':6} {r['steps']:>5} "
-              f"{r['seconds']:>6.1f} {t['prompt'] + t['completion']:>8} {t['cached']:>7}  {r['reason'][:70]}")
+              f"{r['seconds']:>6.1f} {t['prompt'] + t['completion']:>8} {t['cached']:>7} {r['unneeded_asks']:>4}  "
+              f"{r['reason'][:64]}")
     passed = sum(r["passed"] for r in results)
-    print(f"\n{passed}/{len(results)} passed, {sum(r['seconds'] for r in results):.0f}s total")
+    print(f"\n{passed}/{len(results)} passed, {sum(r['seconds'] for r in results):.0f}s total, "
+          f"{sum(r['unneeded_asks'] for r in results)} unneeded questions")
 
 
 if __name__ == "__main__":
