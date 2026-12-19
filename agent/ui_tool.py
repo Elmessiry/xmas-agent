@@ -149,7 +149,7 @@ class UiTool:
             return fail(f"Unknown ui action '{action}'.", "Use one of: launch, windows, snapshot, find, click, "
                         "click_names, type, set_value, read, press, click_xy, close_tab.")
         res = handler(args)
-        if res.get("ok") and action in ("click", "click_names", "type", "set_value", "press", "click_xy"):
+        if res.get("ok") and action in ("click", "click_names", "type", "set_value", "click_xy"):
             self.worked_in_app = True
         return res
 

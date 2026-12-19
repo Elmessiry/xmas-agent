@@ -20,6 +20,9 @@ def ask_user_console(question):
 ask_user_fn = ask_user_console  # the UI bar or the benchmark can replace this
 
 
+EDITOR_APPS = {"notepad", "wordpad", "word", "excel", "paint", "powerpoint"}  # apps whose job is making content
+
+
 class Tools:
     def __init__(self, desktop, task, workdir, ui_mode="auto"):
         self.desktop = desktop
@@ -105,6 +108,11 @@ class Tools:
         path = self.path(args.get("path"))
         mode = args.get("mode") or "create"
         content = args.get("content") or ""
+        editors = self.ui.task_apps & EDITOR_APPS
+        if content.strip() and editors:  # "write ... in Notepad": the text must be typed in that app
+            return fail(f"The task says to do this in {', '.join(sorted(editors))}.",
+                        "write_file may only create an EMPTY file here. Create it empty, open it in the app, "
+                        "type the content there, save with ctrl+s.")
         exists = os.path.exists(path)
         if mode == "create" and exists:
             return fail(f"{path} already exists.", "Use mode='append' to add to it, or mode='overwrite' "
