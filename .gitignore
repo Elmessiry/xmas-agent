@@ -6,3 +6,4 @@ logs/
 *.pyc
 tests/.expected.json
 tests/results/
+.browser-profile/

@@ -135,7 +135,8 @@ class Run:
             result = self.run_call(name, call["function"].get("arguments") or "{}")
             if result.get("image_b64"):
                 images.append(result.pop("image_b64"))
-            self.messages.append({"role": "tool", "tool_call_id": call["id"], "content": self.to_text(result)})
+            self.messages.append({"role": "tool", "tool_call_id": call["id"],
+                                  "content": self.to_text(result) + self.budget_note()})
             if result["ok"]:
                 key = name + json.dumps(result.get("result"), sort_keys=True, default=str)[:500]
                 progress = progress or key not in self.seen
@@ -172,6 +173,16 @@ class Run:
                    f"({time.time() - t:.1f}s) {_short(result.get('error') or result.get('observation') or '')}",
                    args=args, result=result)
         return result
+
+    def budget_note(self):
+        """Tell the model how much room is left, so it wraps up in time instead of hitting a limit."""
+        steps_left = self.config.max_steps - self.steps
+        seconds_left = int(self.config.max_seconds - self.elapsed())
+        note = f" [budget: {steps_left} steps, {seconds_left}s left]"
+        if steps_left <= 5 or seconds_left <= 30:
+            note += (" [Almost out of budget: stop exploring. Save the best verified result you have and finish, "
+                     "or finish(success=false) explaining what is missing.]")
+        return note
 
     def to_text(self, result):
         """Tool result as text for the model: secrets hidden, size capped."""

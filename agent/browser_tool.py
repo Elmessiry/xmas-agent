@@ -3,14 +3,18 @@
 The model never sees HTML. It sees the page title, URL, readable text and a
 numbered list of clickable/typeable elements, e.g.  [3] button "Search".
 """
+import os
 import re
 import urllib.parse
 
 from desktop.base import fail, ok
 
 # Cookie banners: prefer refusing, accept only if there is no refuse button.
-CONSENT_REJECT = re.compile(r"^\s*(reject all|alle ablehnen|ablehnen|decline|only (essential|necessary)|"
-                            r"nur (notwendige|erforderliche|essenzielle)|necessary only|continue without accepting)", re.I)
+CONSENT_REJECT = re.compile(r"^\s*(reject|alle ablehnen|ablehnen|decline|deny|refuse|"
+                            r"(only )?(allow |accept |use )?(only )?(essential|necessary|required)( cookies)?( only)?|"
+                            r"nur (notwendige|erforderliche|essenzielle)|"
+                            r"(nur )?(erforderliche|notwendige) cookies( erlauben| zulassen| akzeptieren)?|"
+                            r"necessary only|continue without accepting|weiter ohne)", re.I)
 CONSENT_ACCEPT = re.compile(r"^\s*(accept all|alle akzeptieren|akzeptieren|accept|agree|i agree|zustimmen|"
                             r"alle zulassen|einverstanden|allow all|ok, got it|got it)", re.I)
 
@@ -44,8 +48,11 @@ class BrowserTool:
         if self.page is None:
             from playwright.sync_api import sync_playwright
             self._pw = sync_playwright().start()
-            self._browser = self._pw.chromium.launch(channel="msedge", headless=False)
-            self.page = self._browser.new_page()
+            # A separate, persistent Edge profile: cookie choices are remembered, the user's own profile is untouched.
+            profile = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".browser-profile")
+            self._browser = self._pw.chromium.launch_persistent_context(
+                profile, channel="msedge", headless=False, viewport={"width": 1280, "height": 900})
+            self.page = self._browser.pages[0] if self._browser.pages else self._browser.new_page()
         return self.page
 
     def close(self):
@@ -80,6 +87,7 @@ class BrowserTool:
             url = "https://" + url
         page = self._open_page()
         page.goto(url, wait_until="domcontentloaded", timeout=20000)
+        self._settle(idle_ms=5000)  # pages built by JavaScript need a moment after loading
         return ok(self.observe())
 
     def do_search(self, args, approve):
@@ -146,11 +154,11 @@ class BrowserTool:
         text = args.get("text") or ""
         return self.page.get_by_text(text, exact=False).first, text
 
-    def _settle(self):
+    def _settle(self, idle_ms=3000):
         """Wait for the page to finish reacting (a condition, not a fixed sleep)."""
         try:
             self.page.wait_for_load_state("domcontentloaded", timeout=8000)
-            self.page.wait_for_load_state("networkidle", timeout=3000)
+            self.page.wait_for_load_state("networkidle", timeout=idle_ms)
         except Exception:
             pass  # busy pages never go idle; carry on with what is there
 
