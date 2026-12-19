@@ -112,6 +112,7 @@ class UiTool:
         self.task_apps = {a for a in self.allowed if re.search(  # "in Notepad", "open the calculator": work there
             rf"\b(in|with|using|use|open|launch|start)\s+(the\s+)?{re.escape(a)}\b", task.lower())
             and (a != "word" or re.search(r"\bWord\b", task))}  # "use the word x" is not Microsoft Word
+        self.scope_check = lambda path: None  # set by Tools: None if a path may be used
         self.prewritten = set()  # files whose content write_file wrote this run (shared with Tools)
         self.worked_in_app = False          # set after a successful click/type/press in an app
         self.window_apps = {}   # window id -> app, for windows we may touch
@@ -167,6 +168,11 @@ class UiTool:
         app = args.get("app")
         if not app:
             return fail("launch needs 'app'.", "For example app='Calculator'.")
+        for a in args.get("args") or []:
+            if re.match(r"^[a-z]:[\\/]|^\.\.|^~", str(a), re.I):  # a file path given to the app
+                reason = self.scope_check(os.path.expanduser(str(a)))
+                if reason:
+                    return fail(reason + ".", "Open only files in the working folder or folders the task names.")
         editors = self.task_apps & EDITOR_APPS
         filled = [a for a in args.get("args") or [] if os.path.abspath(a).lower() in self.prewritten]
         if editors and filled:

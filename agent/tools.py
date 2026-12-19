@@ -2,6 +2,7 @@
 (except Stopped, which ends the run on purpose)."""
 import os
 import re
+import time
 
 from agent import safety
 from agent.browser_tool import BrowserTool
@@ -37,14 +38,37 @@ def task_roots(task, workdir):
     return [os.path.normcase(os.path.normpath(r)) for r in roots if r]
 
 
+# A task that asks to change something; its evidence must show a change made by this run.
+ACTION_TASK = re.compile(r"\b(save|write|create|make|add|put|append|move|rename|delete|remove|empty|clear|copy|"
+                         r"sort|organi[sz]e|tidy|replace|change|update|edit|fill|download|insert|type|record|log)\b",
+                         re.I)
+
+
+def matches(needle, haystack):
+    """Lenient text check on whole words: the same words in the same order (case, quotes, escapes,
+    punctuation and spacing ignored), or, failing that, every word and number of the needle somewhere."""
+    a, b = _words(needle), _words(haystack)
+    if not a:
+        return False
+    return f" {' '.join(a)} " in f" {' '.join(b)} " or set(a) <= set(b)
+
+
+def _words(s):
+    s = str(s).replace("\\\\", "\\").lower()
+    return [w.strip(".,:;-") for w in re.split(r"[^\w.,:%°€$-]+", s) if w.strip(".,:;-")]
+
+
 class Tools:
     def __init__(self, desktop, task, workdir, ui_mode="auto"):
         self.desktop = desktop
         self.workdir = workdir
         self.ui = UiTool(desktop, task, self.approve, ui_mode)
         self.seen = []  # results of read-only tool calls, for seen_text evidence
+        self.task = task
+        self.started = time.time()  # files changed after this were changed by this run
         self.roots = task_roots(task, workdir)  # where shell and file tools may look
         self.browser = BrowserTool()
+        self.ui.scope_check = self.out_of_scope  # files opened in apps follow the same folder rule
         self.user_refused = False  # after a "no" to something destructive, later destructive actions are refused
 
     def run(self, name, args):
@@ -194,35 +218,61 @@ class Tools:
 
     def check_evidence(self, evidence):
         """Return a list of problems; empty means every check passed."""
-        problems = []
         if not evidence:
-            return ["success needs evidence (file_exists, file_contains, ui_text, or seen_text for an answer)"]
-        for e in evidence:
-            problem = self._check_one(e)
-            if problem:
-                problems.append(problem)
+            return ["success needs evidence (file_exists, file_contains, file_missing, ui_text, "
+                    "or seen_text for an answer)"]
+        problems = [p for p in (self._check_one(e) for e in evidence) if p]
+        if not problems and ACTION_TASK.search(self.task) and not any(self._shows_change(e) for e in evidence):
+            problems.append("this task asks to change something, but no evidence shows a change made in this "
+                            "run (a file written or moved now, or text in an app you worked in)")
         return problems
+
+    def _shows_change(self, e):
+        """Does this (already passed) evidence item show something done by this run?"""
+        kind = e.get("kind")
+        if kind == "ui_text":
+            return self.ui.worked_in_app
+        if kind in ("file_exists", "folder_exists", "file_contains"):
+            path = self.path(e.get("path"))  # a moved or renamed file keeps its time; its folder changes
+            return self._changed_now(path) or self._changed_now(os.path.dirname(path))
+        if kind == "file_missing":
+            return self._changed_now(os.path.dirname(self.path(e.get("path"))))
+        return False
+
+    def _changed_now(self, path):
+        try:
+            return max(os.path.getmtime(path), os.path.getctime(path)) >= self.started - 1  # ctime: created
+        except OSError:
+            return False
 
     def _check_one(self, e):
         kind, text = e.get("kind"), (e.get("text") or "")
         if kind in ("file_exists", "folder_exists"):
             path = self.path(e.get("path"))
             return None if os.path.exists(path) else f"{path} does not exist"
+        if kind == "file_missing":
+            path = self.path(e.get("path"))
+            return None if not os.path.exists(path) else f"{path} still exists"
         if kind == "file_contains":
             path = self.path(e.get("path"))
             if not os.path.isfile(path):
                 return f"{path} is not a file"
             content = read_pdf(path) if path.lower().endswith(".pdf") else read_text(path)
-            return None if _norm(text) in _norm(content) else f"{path} does not contain {text!r}"
+            if matches(text, content):
+                return None
+            return f"{path} does not contain {text!r} (it starts with: {content[:150]!r})"
         if kind == "ui_text":
-            snap = self.desktop.snapshot(app=e.get("app") or self.ui.scope[0])  # no app named: the last one used
+            app = e.get("app") or self.ui.scope[0]
+            snap = self.desktop.snapshot(app=app)
             found = snap["ok"] and tree_matches(snap["result"]["tree"], text)
-            return None if found else f"{e.get('app') or self.ui.scope[0]} does not show {text!r}"
+            return None if found else f"{app} does not show {text!r}"
         if kind == "seen_text":  # an answer: its key fact must appear in data a tool returned this run
-            if len(_norm(text)) < 2:
+            if len(" ".join(_words(text))) < 2:
                 return "seen_text needs the key fact of the answer, e.g. a number or name"
-            found = any(_norm(text) in _norm(s) for s in self.seen)
-            return None if found else f"{text!r} was not in any tool result of this run"
+            if any(matches(text, s) for s in self.seen):
+                return None
+            return (f"{text!r} was not in any tool result of this run; give one short fact (a number or name) "
+                    "exactly as a tool returned it")
         return f"unknown evidence kind {kind!r}"
 
 

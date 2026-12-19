@@ -3,6 +3,7 @@
 One "step" = one model decision (it may contain several tool calls).
 """
 import json
+import re
 import os
 import time
 from dataclasses import dataclass
@@ -61,6 +62,8 @@ class Run:
         self.trouble = 0          # turns in a row with a failure -> more thinking
         self.achieved = []        # short notes of what worked, for an honest report
         self.call_log = []        # every call as "tool args -> ok/FAIL", for learning a lesson
+        self.fail_kinds = {}      # "tool: error without details" -> count, to stop variants of one mistake
+        self.finish_tries = 0     # lessons are learned only when the first finish passes (a clean run)
         self.result = None        # set by finish
         self.shortened = set()    # tool_call_ids whose results were already shortened
         safety.waited_seconds = 0.0
@@ -175,12 +178,25 @@ class Run:
         self.call_log.append(f"{name} {_short(args, 120)} -> {'ok' if result['ok'] else 'FAIL'}")
         if not result["ok"]:
             self.fail_counts[key] = self.fail_counts.get(key, 0) + 1
+            self.warn_if_repeated(name, result)
         else:
             self.achieved.append(f"{name} {_short(args)}")
         self.event("tool", f"{name} {_short(args)} -> {'ok' if result['ok'] else 'FAIL'} "
                    f"({time.time() - t:.1f}s) {_short(result.get('error') or result.get('observation') or '')}",
                    args=args, result=result)
         return result
+
+    def warn_if_repeated(self, name, result):
+        """The same kind of failure twice (even with different arguments): say so plainly, think harder."""
+        reason = re.sub(r"[A-Za-z]:\\\S*|\d+|'[^']*'|\"[^\"]*\"", "#", result.get("error") or "")[:60]
+        kind = f"{name}: {reason}"
+        self.fail_kinds[kind] = self.fail_kinds.get(kind, 0) + 1
+        if self.fail_kinds[kind] >= 2:
+            self.trouble = max(self.trouble, 2)
+            result["hint"] = ((result.get("hint") or "") + f" This kind of call has now failed "
+                              f"{self.fail_kinds[kind]} times for the same reason. Do not try variants of it: use "
+                              "a different approach, or finish(success=false) with what you know.").strip()
+            self.event("replan", f"same failure x{self.fail_kinds[kind]}: {kind}")
 
     def budget_note(self):
         """Tell the model how much room is left, so it wraps up in time instead of hitting a limit."""
@@ -203,6 +219,7 @@ class Run:
     # ---------- verify and finish ----------
 
     def finish(self, args):
+        self.finish_tries += 1
         success = bool(args.get("success"))
         evidence = args.get("evidence") or []
         ui = self.tools.ui
@@ -215,7 +232,7 @@ class Run:
             if problems:
                 return fail("Evidence check failed: " + "; ".join(problems),
                             "The task is not done yet. Fix it, or give evidence that can be checked.")
-        if success and self.config.use_lessons:
+        if success and self.config.use_lessons and self.finish_tries == 1:
             self.learn_lesson()
         self.result = self.report(success, args.get("summary") or "", evidence)
         return {"ok": True, "result": "finished", "error": None, "hint": None}
