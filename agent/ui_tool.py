@@ -66,17 +66,25 @@ def _render(node, depth, parent_name, lines):
         _render(child, depth, node.get("name"), lines)
 
 
-def visible_texts(tree, cap=600):
-    """Texts a person would read in the window (not button labels)."""
+TOGGLE_ROLES = {"switch", "checkbox", "togglebutton", "radiobutton", "radio", "toggleswitch"}
+
+
+def visible_list(tree):
+    """Texts a person would read in the window (not button labels), plus on/off of switches and checkboxes."""
     found = []
     _texts(tree, None, found)
-    unique = list(dict.fromkeys(found))
-    text = " | ".join(unique)
+    return list(dict.fromkeys(found))
+
+
+def visible_texts(tree, cap=600):
+    text = " | ".join(visible_list(tree))
     return text[:cap] + (" [cut]" if len(text) > cap else "")
 
 
 def _texts(node, parent_role, found):
     role = node.get("role")
+    if role in TOGGLE_ROLES and node.get("name"):
+        found.append(f"{node['name'][:80]}: {'on' if 'checked' in (node.get('states') or []) else 'off'}")
     for t in (node.get("name"), node.get("value")):
         if role in TEXT_ROLES and parent_role != "button" and t and not is_glyph(t):
             found.append(str(t)[:200])
@@ -126,6 +134,8 @@ class UiTool:
         self.worked_in_app = False          # set after a successful click/type/press in an app
         self.window_apps = {}   # window id -> app, for windows we may touch
         self.ref_names = {}     # ref -> element name, from snapshots/finds we showed
+        self.ref_bounds = {}    # ref -> screen rectangle, to click by position when a ref is ambiguous
+        self.last_seen = {}     # window -> texts shown after the last action (only changes are shown next time)
         self.scope = (None, None)  # last (app, window_id) used
         self.shot = None           # last screenshot: window, bounds and scale, for click_xy
         self.written = set()       # texts this run put into fields (those may be changed freely)
@@ -146,6 +156,8 @@ class UiTool:
         app, window_id = args.get("app"), args.get("window_id")
         if app and re.fullmatch(r"w-\d+", str(app)):  # a window id given as app
             app, window_id = None, window_id or app
+        if app and not window_id and self._window_of(app):  # prefer the exact window we know for this app
+            window_id = self._window_of(app)
         if not app and not window_id:
             app, window_id = self.scope
         if not app and not window_id:
@@ -199,6 +211,8 @@ class UiTool:
         self.own_files.update(os.path.basename(a).lower() for a in args.get("args") or [] if "." in a)
         info = res["result"]
         new = self._new_windows(before, wait=not info.get("window_id"))
+        if not new and not info.get("window_id"):  # the app was already open: Windows brought its window forward
+            new = [w for w in (self.desktop.windows().get("result") or []) if w.get("focused")][:1]
         for w in new:  # windows that appeared because of our launch (Settings, Control Panel, helpers) are ours
             self.window_apps[w["id"]] = w["app"]
             self._allow(w["app"], (w["app"] or "").rsplit(".", 1)[0])
@@ -277,13 +291,54 @@ class UiTool:
 
     def do_click(self, args):
         ref = args.get("ref")
+        if not ref and args.get("name"):
+            ref, error = self._ref_by_name(args)
+            if error:
+                return error
         if not ref:
-            return fail("click needs 'ref'.", "Get refs from ui snapshot or find. To press buttons by name use click_names.")
+            return fail("click needs 'ref' or 'name'.", "Get refs from ui snapshot or find.")
         if not self._approve_click(ref):
             return self._refused()
         self._show_target(ref)
         res = self.desktop.click(ref, self._mode(args))
+        if not res["ok"] and "AMBIGUOUS_TARGET" in str(res.get("error")) and ref in self.ref_bounds:
+            res = self._click_position(ref)  # identical elements: click the one we saw, by its position
         return self._with_observation(res)
+
+    def _ref_by_name(self, args):
+        """The ref of the element whose name matches (exact name first), from a fresh snapshot."""
+        scope, error = self._check_scope(args)
+        if error:
+            return None, error
+        snap = self.desktop.snapshot(*scope, interactive=True)
+        if not snap["ok"]:
+            return None, snap
+        self._remember("", snap["result"]["tree"])
+        want = " ".join(str(args["name"]).lower().split())
+        nodes = [n for n in tree_matches(snap["result"]["tree"], args["name"], limit=50) if n.get("ref_id")]
+        exact = [n for n in nodes if " ".join(str(n.get("name", "")).lower().split()) == want]
+        pick = (exact or nodes)[:1]
+        if not pick:
+            return None, fail(f"No element named {args['name']!r}.", "Use ui find or snapshot to see the names.")
+        return pick[0]["ref_id"], None
+
+    def _click_position(self, ref):
+        b = self.ref_bounds[ref]
+        window_id = self.scope[1] or self._window_of(self.scope[0])
+        win = next((w for w in (self.desktop.windows().get("result") or []) if w["id"] == window_id), None)
+        if not win:
+            return fail("Several identical elements, and the window position is unknown.", "Use click_xy.")
+        x = b["x"] + b["width"] / 2 - win["bounds"]["x"]
+        y = b["y"] + b["height"] / 2 - win["bounds"]["y"]
+        return self.desktop.click_xy(window_id, x, y, win["bounds"], "headed")
+
+    def _window_of(self, app):
+        """A window id we know for this app name (window ids always work, app names not always)."""
+        low = (app or "").lower()
+        for wid, wapp in self.window_apps.items():
+            if low and low in (wapp or "").lower():
+                return wid
+        return None
 
     def do_click_names(self, args):
         """Press several buttons by name with one snapshot (e.g. Calculator keys)."""
@@ -445,6 +500,8 @@ class UiTool:
         return refs
 
     def _collect_refs(self, node, refs):
+        if node.get("ref_id") and node.get("bounds"):
+            self.ref_bounds[node["ref_id"]] = node["bounds"]
         if node.get("ref_id") and node.get("name"):
             refs.setdefault(node["name"].lower(), node["ref_id"])
             self.ref_names[node["ref_id"]] = node["name"]
@@ -481,5 +538,13 @@ class UiTool:
             return res
         snap = self.desktop.snapshot(*self.scope)
         if snap["ok"]:
-            res["observation"] = visible_texts(snap["result"]["tree"])
+            now = visible_list(snap["result"]["tree"])
+            before = self.last_seen.get(self.scope)
+            self.last_seen[self.scope] = now
+            if before is None:
+                res["observation"] = visible_texts(snap["result"]["tree"])
+            else:  # only what changed: the rest of the window is the same as after the last action
+                new = [t for t in now if t not in before]
+                text = " | ".join(new)[:600] or "no visible change"
+                res["observation"] = "changed: " + text if new else text
         return res

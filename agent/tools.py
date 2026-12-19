@@ -52,6 +52,8 @@ def _words(s):
     return [w.strip(".,:;-") for w in re.split(r"[^\w.,:%°€$-]+", s) if w.strip(".,:;-")]
 
 
+UI_FROM_SHELL = re.compile(r"uiautomation|automationelement|sendkeys|sendwait|mouse_event|setcursorpos|"
+                           r"keybd_event|sendinput|appactivate", re.I)
 SCRIPT_EXT = (".ps1", ".psm1", ".bat", ".cmd", ".py", ".vbs", ".js", ".exe", ".reg")
 
 
@@ -129,6 +131,9 @@ class Tools:
             reason = self.out_of_scope(p)
             if reason:
                 return self.scope_fail(reason)
+        if UI_FROM_SHELL.search(command):
+            return fail("Driving the screen from the shell is not allowed.", "Use the ui tool (click, type, press, "
+                        "click_xy after a screenshot); it can click by name and handles identical elements.")
         if self.ui.task_apps & EDITOR_APPS and re.search(r"add-content|\bac\b|-value\b", command, re.I):
             return fail("The task says to write in an app; writing file content with the shell is not allowed.",
                         "Open the file in the app, type the text there and save with ctrl+s.")
@@ -284,7 +289,8 @@ class Tools:
             return f"{path} does not contain {text!r} (it starts with: {content[:150]!r})"
         if kind == "ui_text":
             app = e.get("app") or self.ui.scope[0]
-            snap = self.desktop.snapshot(app=app)
+            window_id = self.ui._window_of(app) or (self.ui.scope[1] if not e.get("app") else None)
+            snap = self.desktop.snapshot(window_id=window_id) if window_id else self.desktop.snapshot(app=app)
             found = snap["ok"] and (tree_matches(snap["result"]["tree"], text)
                                     or matches(text, render_tree(snap["result"]["tree"], cap=100000)))
             return None if found else f"{app} does not show {text!r}"

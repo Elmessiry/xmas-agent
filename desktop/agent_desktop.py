@@ -91,7 +91,7 @@ class AgentDesktop(Desktop):
         env = self._run(["list-windows"])
         if not env.get("ok"):
             return self._result(env)
-        rows = [{"id": w["id"], "app": w.get("app_name"), "title": w.get("title"),
+        rows = [{"id": w["id"], "app": w.get("app_name"), "title": w.get("title"), "focused": w.get("is_focused"),
                  "minimized": w.get("minimized"), "bounds": w.get("bounds")} for w in env["data"]]
         return ok(rows)
 
@@ -105,7 +105,7 @@ class AgentDesktop(Desktop):
         return []
 
     def snapshot(self, app=None, window_id=None, interactive=False):
-        args = ["snapshot", "--compact", *self._scope(app, window_id)]
+        args = ["snapshot", "--compact", "--include-bounds", *self._scope(app, window_id)]
         if interactive:
             args.append("-i")
         return self._result(self._run(args))
