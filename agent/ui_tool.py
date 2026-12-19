@@ -100,6 +100,12 @@ def tree_matches(tree, text, limit=15):
     return found[:limit]
 
 
+# A task that asks to change something; its evidence must show a change made by this run.
+ACTION_TASK = re.compile(r"\b(save|write|create|make|add|put|append|move|rename|delete|remove|empty|clear|copy|"
+                         r"sort|organi[sz]e|tidy|replace|change|update|edit|fill|download|insert)\b",
+                         re.I)
+
+
 EDITOR_APPS = {"notepad", "wordpad", "word", "excel", "paint", "powerpoint"}  # apps whose job is making content
 
 
@@ -114,6 +120,7 @@ class UiTool:
             and (a != "word" or re.search(r"\bWord\b", task))}  # "use the word x" is not Microsoft Word
         self.scope_check = lambda path: None  # set by Tools: None if a path may be used
         self.prewritten = set()  # files whose content write_file wrote this run (shared with Tools)
+        self.changes_something = bool(ACTION_TASK.search(task))
         self.worked_in_app = False          # set after a successful click/type/press in an app
         self.window_apps = {}   # window id -> app, for windows we may touch
         self.ref_names = {}     # ref -> element name, from snapshots/finds we showed
@@ -156,6 +163,8 @@ class UiTool:
             return fail(f"Unknown ui action '{action}'.", "Use one of: launch, windows, snapshot, find, click, "
                         "click_names, type, set_value, read, press, click_xy, close_tab.")
         res = handler(args)
+        if res.get("ok") and action == "launch" and not self.changes_something:
+            self.worked_in_app = True  # "open X in Notepad": opening it is the whole job
         if res.get("ok") and (action in ("click", "click_names", "type", "set_value", "click_xy")
                               or action == "press" and not NO_WORK_KEYS.match(str(args.get("keys") or ""))):
             self.worked_in_app = True

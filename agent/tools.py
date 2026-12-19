@@ -7,7 +7,7 @@ import time
 from agent import safety
 from agent.browser_tool import BrowserTool
 from agent.stop import Stopped
-from agent.ui_tool import EDITOR_APPS, UiTool, tree_matches
+from agent.ui_tool import ACTION_TASK, EDITOR_APPS, UiTool, tree_matches
 from desktop.base import fail, ok
 
 
@@ -36,12 +36,6 @@ def task_roots(task, workdir):
     roots += [os.path.join(home, f.capitalize()) for f in USER_FOLDERS if re.search(rf"\b{f}\b", task.lower())]
     roots += [p.rstrip(".,;:!?") for p in ABS_PATH.findall(task)]
     return [os.path.normcase(os.path.normpath(r)) for r in roots if r]
-
-
-# A task that asks to change something; its evidence must show a change made by this run.
-ACTION_TASK = re.compile(r"\b(save|write|create|make|add|put|append|move|rename|delete|remove|empty|clear|copy|"
-                         r"sort|organi[sz]e|tidy|replace|change|update|edit|fill|download|insert|type|record|log)\b",
-                         re.I)
 
 
 def matches(needle, haystack):
@@ -222,7 +216,7 @@ class Tools:
             return ["success needs evidence (file_exists, file_contains, file_missing, ui_text, "
                     "or seen_text for an answer)"]
         problems = [p for p in (self._check_one(e) for e in evidence) if p]
-        if not problems and ACTION_TASK.search(self.task) and not any(self._shows_change(e) for e in evidence):
+        if not problems and self.ui.changes_something and not any(self._shows_change(e) for e in evidence):
             problems.append("this task asks to change something, but no evidence shows a change made in this "
                             "run (a file written or moved now, or text in an app you worked in)")
         return problems
