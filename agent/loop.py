@@ -213,7 +213,8 @@ class Run:
         return False
 
     def remember_read(self, name, args, result):
-        if not self.is_read(name, args):
+        acted = "cookie_banner" in str(result.get("result"))  # a read that clicked a banner changed the page
+        if not self.is_read(name, args) or acted:
             self.changes += 1  # anything else may have changed the screen, a file or a page
         elif result["ok"]:
             self.reads.append((name, args, self.changes, result))

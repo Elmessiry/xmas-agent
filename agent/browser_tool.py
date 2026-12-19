@@ -223,6 +223,16 @@ class BrowserTool:
         lines = [" ".join(line.split()) for line in text.split("\n")]
         return "\n".join(line for line in lines if line)
 
+    def _after_banner(self):
+        """After a cookie click the page often reloads or redirects (e.g. a full consent page): wait for that,
+        so we describe the real page and not the consent page we just left."""
+        before = self.page.url
+        try:
+            self.page.wait_for_url(lambda url: url != before, timeout=4000)
+        except Exception:
+            pass  # the banner just closed in place
+        self._settle(idle_ms=3000)
+
     def close_cookie_banner(self):
         """Click 'reject' (or else 'accept') on a cookie banner, also inside iframes. Returns the label or None."""
         for pattern in (CONSENT_REJECT, CONSENT_ACCEPT):
@@ -240,7 +250,13 @@ class BrowserTool:
         return None
 
     def observe(self):
-        closed = self.close_cookie_banner()
+        closed = None
+        for _ in range(2):  # a consent page may lead to another one (or to the real page) after the click
+            label = self.close_cookie_banner()
+            if not label:
+                break
+            closed = label
+            self._after_banner()
         elements = self.page.evaluate(ELEMENTS_JS)
         self.labels = {}
         for line in elements.split("\n"):
