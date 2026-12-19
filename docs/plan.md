@@ -1,13 +1,13 @@
 # Plan
 
 ## M0 — prove the stack (30 min max)
-- [ ] Windows Python runs from WSL (.venv)
-- [ ] DeepSeek: one text call
-- [ ] DeepSeek: one tool call
-- [ ] DeepSeek: one image call
-- [ ] agent-desktop presses Calculator buttons and reads the display
-- [ ] agent-desktop types in Notepad and reads it back
-- [ ] Playwright opens visible Edge
+- [x] Windows Python runs from WSL (.venv)
+- [x] DeepSeek: one text call
+- [x] DeepSeek: one tool call
+- [x] DeepSeek: one image call
+- [x] agent-desktop presses Calculator buttons and reads the display
+- [x] agent-desktop types in Notepad and reads it back
+- [x] Playwright opens visible Edge
 
 ## M1 — core loop
 - [ ] loop observe -> decide -> act -> verify

@@ -21,3 +21,13 @@ Format: decision — why. Change any of these by telling me.
 - Risk check in code: tool + command classified by keyword list (delete/remove/rm/del/format/overwrite/send/buy/install/Set-ItemProperty/reg ...); anything unclassified for shell is risky.
 - Benchmark fixtures generated into `C:\hackathon\sandbox` by `tests/make_fixtures.py`; reset script recreates them.
 - Weather/trains (tasks 3, 4): public pages via browser, no API keys.
+
+## Learned in M0 (2026-12-19)
+- agent-desktop 1.4.1 runs **headless** by default: `launch --activate` and `press` need the foreground and are refused (POLICY_DENIED). We use headless routes (launch without `--activate`, `click`/`type`/`set-value`/`get` on refs) and only add `--headed` per action when a headless route is refused. Headless also means the demo machine stays usable.
+- Call the exe directly (`node_modules/agent-desktop/bin/agent-desktop-win32-x64.exe`), not the npm `.cmd` launcher: faster, no shell quoting of `@refs`.
+- App names are process names: `CalculatorApp.exe`, `Notepad.exe`. Launch ids: `Microsoft.WindowsCalculator_8wekyb3d8bbwe!App`, `Microsoft.WindowsNotepad_8wekyb3d8bbwe!App`.
+- `find --first` returns `data.match`; without `--first` it returns `data.matches`.
+- Calculator display: native id `CalculatorResults`, name "Display is 391". Buttons by name: "Seven", "Multiply by", "Equals".
+- Notepad (Win 11) restores old tabs; only the active tab's editor is exposed. Open a file with `launch ... --arg <path>`; the title gets a `*` prefix when modified. **Privacy rule:** before reading or typing, check the editor's window path names the file we opened, and never send other tabs' text to the model.
+- Display: 2560x1440 physical, 1707x960 logical = 150% scaling. agent-desktop bounds are physical pixels.
+- Each agent-desktop call takes roughly 0.5–1 s; prefer `find --first` (one call) over full snapshots, and batch where possible.
