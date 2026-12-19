@@ -26,7 +26,7 @@ class Tools:
         self.workdir = workdir
         self.ui = UiTool(desktop, task, self.approve, ui_mode)
         self.browser = BrowserTool()
-        self.user_refused = False  # after one "no", every later risky action is refused too
+        self.user_refused = False  # after a "no" to something destructive, later destructive actions are refused
 
     def run(self, name, args):
         handlers = {"shell": self.shell, "read_file": self.read_file, "write_file": self.write_file,
@@ -47,11 +47,13 @@ class Tools:
 
     # ---------- approvals ----------
 
-    def approve(self, question):
-        if self.user_refused:
+    def approve(self, question, destructive=True):
+        """Ask the user. A "no" to something destructive also refuses later destructive actions in this run."""
+        if destructive and self.user_refused:
             return False
         approved, _ = safety.ask_approval(question)
-        self.user_refused = not approved
+        if destructive and not approved:
+            self.user_refused = True
         return approved
 
     def refused(self):
@@ -70,7 +72,8 @@ class Tools:
             return fail(f"Writing files with the shell is not allowed ({risk[7:]}).",
                         "Use write_file (mode create or append need no approval). Folders: New-Item -ItemType "
                         "Directory. Moving/renaming: Move-Item / Rename-Item. Then continue.")
-        if risk and not self.approve(f"Run PowerShell ({risk}):\n    {command}"):
+        if risk and not self.approve(f"Run PowerShell ({risk}):\n    {command}",
+                                     destructive=not risk.startswith("unknown")):
             return self.refused()
         timeout = min(int(args.get("timeout_s") or 15), 120)
         return self.desktop.shell(command, self.workdir, timeout)
@@ -103,7 +106,8 @@ class Tools:
         if mode == "create" and exists:
             return fail(f"{path} already exists.", "Use mode='append' to add to it, or mode='overwrite' "
                         "(needs the user's approval).")
-        if mode == "overwrite" and exists and not self.approve(f"Overwrite existing file {path}?"):
+        loses_nothing = exists and _norm(read_text(path)) in _norm(content)  # old text is all still there
+        if mode == "overwrite" and exists and not loses_nothing and not self.approve(f"Overwrite existing file {path}?"):
             return self.refused()
         os.makedirs(os.path.dirname(path), exist_ok=True)
         if mode == "append" and exists:

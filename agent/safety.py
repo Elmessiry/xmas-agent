@@ -43,7 +43,8 @@ SAFE_WORDS = {
     "ls", "dir", "cat", "type", "echo", "pwd", "cd", "gci", "gc", "gi", "gm", "mkdir", "md", "ni", "where", "select",
     "sort", "measure", "foreach", "ft", "fl", "sls", "iwr", "irm", "ii", "notepad", "calc", "explorer", "msedge",
     "start", "if", "else", "elseif", "for", "while", "try", "catch", "finally", "return", "switch", "break",
-    "continue", "param",
+    "continue", "param", "function", "filter", "throw", "exit", "trap", "do", "until", "in", "begin", "process",
+    "end", "out-null",
 }
 
 WORD = re.compile(r"([a-z]+(?:-[a-z]+)?)(?=[\s|;(]|$)")
@@ -65,7 +66,8 @@ def shell_risk(command):
         m = re.search(pattern, code)
         if m:
             return f"risky: '{m.group(0).strip()}'"
-    unknown = sorted({w for w in _command_words(code) if not _is_safe(w)})
+    defined = set(re.findall(r"\bfunction\s+([\w-]+)", code))  # functions defined in this same command
+    unknown = sorted({w for w in _command_words(code) if not _is_safe(w) and w not in defined})
     if unknown:
         return f"unknown commands: {', '.join(unknown)}"
     return None
