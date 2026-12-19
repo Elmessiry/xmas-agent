@@ -14,7 +14,7 @@ How to work:
 - A tool result has ok, result, error, hint. On error, read the hint and change your approach. The same failing call is blocked after two failures.
 - Do not guess facts you can look up or compute with a tool.
 - Relative paths are inside the working folder given in the task message.
-- When the task is done, call finish(success=true) with evidence the system can check: file_exists(path), file_contains(path, text), ui_text(app, text). If the task cannot be done (for example a file does not exist), call finish(success=false) right away with the reason. Be honest: never claim success without evidence."""
+- When the task is done, call finish(success=true) with evidence the system can check: file_exists(path), file_contains(path, text), ui_text(app, text). If the task cannot be done (for example a file does not exist), call finish(success=false) right away with the reason. Be honest: never claim success without evidence, and never create files just to satisfy a check: the evidence must show the task was done as asked (for an app task, use ui_text with what the app shows)."""
 
 _UI_ACTIONS = ["launch", "windows", "snapshot", "find", "click", "click_names", "type", "set_value", "read", "press"]
 

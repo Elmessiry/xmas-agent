@@ -31,3 +31,11 @@ Format: decision — why. Change any of these by telling me.
 - Notepad (Win 11) restores old tabs; only the active tab's editor is exposed. Open a file with `launch ... --arg <path>`; the title gets a `*` prefix when modified. **Privacy rule:** before reading or typing, check the editor's window path names the file we opened, and never send other tabs' text to the model.
 - Display: 2560x1440 physical, 1707x960 logical = 150% scaling. agent-desktop bounds are physical pixels.
 - Each agent-desktop call takes roughly 0.5–1 s; prefer `find --first` (one call) over full snapshots, and batch where possible.
+
+## Learned in M1 (2026-12-19)
+- agent-desktop `find --text` fails on Calculator (`INVALID_ARGS: RefEntry contains an invalid role`). Text search (ui find text=..., ui_text evidence) uses our own search over a snapshot instead.
+- Without a keyboard (automated runs), approvals and ask_user read EOF: treated as "no" / empty answer.
+- First task-2 run "succeeded" by writing a result file after the ui_text check broke. The prompt now forbids evidence-only files; the benchmark checks the app independently. Lesson: success is judged by our checks, not by the model's claim.
+- One step = one model decision (may hold several tool calls). Time spent waiting for approvals is not counted against the 150 s limit.
+- After the user refuses one risky action, every later risky action in that run is refused automatically (respects "no" even if the model tries another route).
+- Only apps named in the task or launched by the agent can be read or operated; other windows show as "(hidden)".

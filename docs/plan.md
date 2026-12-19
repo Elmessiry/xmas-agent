@@ -10,11 +10,11 @@
 - [x] Playwright opens visible Edge
 
 ## M1 — core loop
-- [ ] loop observe -> decide -> act -> verify
-- [ ] tools: shell, read_file/write_file, ui, finish
-- [ ] step log
+- [x] loop observe -> decide -> act -> verify
+- [x] tools: shell, read_file/write_file, ui, finish
+- [x] step log
 - [ ] double Esc stop
-- [ ] Check: task 2 passes
+- [x] Check: task 2 passes
 
 ## M2 — breadth and robustness
 - [ ] browser tool (Playwright/Edge)

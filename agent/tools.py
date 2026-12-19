@@ -4,13 +4,16 @@ import os
 
 from agent import safety
 from agent.stop import Stopped
-from agent.ui_tool import UiTool
+from agent.ui_tool import UiTool, tree_matches
 from desktop.base import fail, ok
 
 
 def ask_user_console(question):
     print(f"\n*** AGENT ASKS: {question}")
-    return input("    Your answer: ").strip()
+    try:
+        return input("    Your answer: ").strip()
+    except EOFError:  # no keyboard attached (e.g. automated run)
+        return ""
 
 
 ask_user_fn = ask_user_console  # the UI bar or the benchmark can replace this
@@ -132,8 +135,8 @@ class Tools:
             content = read_pdf(path) if path.lower().endswith(".pdf") else read_text(path)
             return None if _norm(text) in _norm(content) else f"{path} does not contain {text!r}"
         if kind == "ui_text":
-            res = self.desktop.find(app=self.desktop.resolve(e.get("app")), text=text)
-            found = res["ok"] and res["result"].get("matches")
+            snap = self.desktop.snapshot(app=e.get("app"))
+            found = snap["ok"] and tree_matches(snap["result"]["tree"], text)
             return None if found else f"{e.get('app')} does not show {text!r}"
         return f"unknown evidence kind {kind!r}"
 

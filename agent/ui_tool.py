@@ -68,6 +68,23 @@ def _texts(node, parent_role, found):
         _texts(child, role, found)
 
 
+def tree_matches(tree, text, limit=15):
+    """Elements whose name or value contains text (our own search; agent-desktop's
+    find --text fails on some apps with INVALID_ARGS)."""
+    want = " ".join(text.lower().split())
+    found = []
+
+    def walk(node):
+        for t in (node.get("name"), node.get("value")):
+            if t and want in " ".join(str(t).lower().split()):
+                found.append(node)
+                break
+        for child in node.get("children", []):
+            walk(child)
+    walk(tree)
+    return found[:limit]
+
+
 class UiTool:
     def __init__(self, desktop, task, approve, default_mode="auto"):
         self.desktop = desktop
@@ -158,12 +175,19 @@ class UiTool:
         scope, error = self._check_scope(args)
         if error:
             return error
-        res = self.desktop.find(*scope, name=args.get("name"), role=args.get("role"),
-                                native_id=args.get("native_id"), text=args.get("text"))
-        if not res["ok"]:
-            return res
+        if args.get("text"):
+            snap = self.desktop.snapshot(*scope)
+            if not snap["ok"]:
+                return snap
+            matches = tree_matches(snap["result"]["tree"], args["text"])
+        else:
+            res = self.desktop.find(*scope, name=args.get("name"), role=args.get("role"),
+                                    native_id=args.get("native_id"))
+            if not res["ok"]:
+                return res
+            matches = res["result"].get("matches", [])
         rows = []
-        for m in res["result"].get("matches", []):
+        for m in matches:
             self.ref_names[m.get("ref_id")] = m.get("name") or ""
             rows.append(f'{m.get("role")} "{m.get("name")}"' + (f' = "{m["value"]}"' if m.get("value") else "")
                         + (f' {m["ref_id"]}' if m.get("ref_id") else ""))

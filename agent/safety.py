@@ -75,7 +75,10 @@ def redact(text):
 def console_approver(question):
     """Ask in the terminal. Anything but 'y' or 'yes' means no."""
     print(f"\n*** APPROVAL NEEDED: {question}")
-    answer = input("    Approve? [y/N] ").strip().lower()
+    try:
+        answer = input("    Approve? [y/N] ").strip().lower()
+    except EOFError:  # no keyboard attached: treat as "no"
+        answer = ""
     return answer in ("y", "yes")
 
 
