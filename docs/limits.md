@@ -28,6 +28,9 @@
   ("on my Desktop", "C:\data"). The agent's own folder is always off limits. Paths are found by pattern
   (C:\..., ~, $env:USERPROFILE, ..\); a path built in some other way inside a command is not caught.
 - A question can be answered without making a file: the key fact must appear in data a tool fetched (seen_text).
+- Success for a task that changes something needs proof of a change made in this run (file times, app work).
+  A task phrased without a change verb is treated as a question; an unusual verb may be missed.
+- The model sometimes double-checks more than needed (e.g. a second train API), costing steps.
 - Risky shell commands are found by rules (patterns), not by a real sandbox. Commands run with the rights
   of the signed-in user; that is why the demo account is not an administrator.
 - Unknown commands are asked about, so the agent sometimes asks more than needed.

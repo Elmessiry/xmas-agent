@@ -60,3 +60,17 @@ Format: decision — why. Change any of these by telling me.
 |---|---|---|---|
 | 4 train departure | 27 steps, 83.7 s, 287k tokens | 4 steps, 8.0 s, 14k tokens | Transitous (allowed, no key) listed as transit source; dead API no longer tried |
 | 7 notepad list | 23 steps, 60.5 s, 154k tokens | 8 steps, 16.8 s, 30k tokens | agent closes its own tab (no restored leftovers); line-break-tolerant type readback |
+
+## General rules after the creative test rounds (14:00-14:40)
+Instead of patching single cases, five rules in code now cover the gaps the test runs showed:
+1. Proof of a change: a task that asks to change something (save, write, move, delete, ...) can only
+   finish with success if one evidence item shows a change made in THIS run (file written, created or
+   moved now, file_missing for a deletion, or app text after working in the app). Old files don't count.
+2. Answers: a question can finish with seen_text; its key fact must appear in data a tool fetched.
+3. Lenient, whole-word evidence matching (case, quotes, escapes, punctuation ignored; 7.4 != 17.45);
+   a failed check says what is actually there.
+4. Same kind of failure twice (even with other arguments) -> say so plainly, think harder, stop variants.
+5. Scope: shell, file tools and files opened in apps stay in the working folder and folders the task
+   names; the agent's own folder is always blocked. Opening-only app tasks count the launch as the work.
+Lessons are only learned from clean runs (first finish attempt passed).
+Result: 19 creative runs behaved correctly; last 6 with zero failed finish attempts; benchmark 9/9 (160 s).
