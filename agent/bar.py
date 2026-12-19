@@ -137,6 +137,8 @@ class Bar:
     def on_line(self, line):
         if line.startswith("[tool]"):
             self.write(line[7:] + "\n", "fail" if "-> FAIL" in line else None)
+        elif line.startswith(("[lesson]", "[lessons]")):
+            self.write(line + "\n", "ok")
         elif line.startswith("[think]") or line.startswith("[replan]"):
             self.write(line + "\n", "dim")
 

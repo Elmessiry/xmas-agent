@@ -7,7 +7,7 @@ import os
 import time
 from dataclasses import dataclass
 
-from agent import safety
+from agent import lessons, safety
 from agent.llm import LLM
 from agent.log import StepLog
 from agent.prompt import SYSTEM, TOOLS
@@ -32,12 +32,14 @@ class Config:
     no_progress_turns: int = 3      # after this many turns without progress: force a new plan
     summarise_after: int = 12       # shorten old tool results once this many have piled up
     keep_recent: int = 6            # ...but keep the newest ones in full
+    use_lessons: bool = True        # give hints from earlier successful runs, and learn from this one
 
 
-def task_message(task, workdir):
+def task_message(task, workdir, use_lessons=True):
     now = time.strftime("%A %Y-%m-%d %H:%M")
+    hint = lessons.as_hint(task) if use_lessons else ""
     return (f"Task: {task}\n\nContext: now is {now} (local time). Working folder: {workdir}. "
-            f"User profile: {os.path.expanduser('~')}.")
+            f"User profile: {os.path.expanduser('~')}.{hint}")
 
 
 class Run:
@@ -47,7 +49,9 @@ class Run:
         self.tools = Tools(desktop, task, config.workdir, config.ui_mode)
         self.log = StepLog(os.path.join(ROOT, "logs"))
         self.messages = [{"role": "system", "content": SYSTEM},
-                         {"role": "user", "content": task_message(task, config.workdir)}]
+                         {"role": "user", "content": task_message(task, config.workdir, config.use_lessons)}]
+        if "Hints from earlier" in self.messages[1]["content"]:
+            self.event("lessons", self.messages[1]["content"].split("Hints from earlier", 1)[1][:400])
         self.steps = 0
         self.start = time.time()
         self.tokens = {"prompt": 0, "completion": 0, "cached": 0}
@@ -56,6 +60,7 @@ class Run:
         self.no_progress = 0      # turns in a row without progress
         self.trouble = 0          # turns in a row with a failure -> more thinking
         self.achieved = []        # short notes of what worked, for an honest report
+        self.call_log = []        # every call as "tool args -> ok/FAIL", for learning a lesson
         self.result = None        # set by finish
         self.shortened = set()    # tool_call_ids whose results were already shortened
         safety.waited_seconds = 0.0
@@ -165,6 +170,7 @@ class Run:
             result = self.finish(args)
         else:
             result = self.tools.run(name, args)
+        self.call_log.append(f"{name} {_short(args, 120)} -> {'ok' if result['ok'] else 'FAIL'}")
         if not result["ok"]:
             self.fail_counts[key] = self.fail_counts.get(key, 0) + 1
         else:
@@ -202,8 +208,19 @@ class Run:
             if problems:
                 return fail("Evidence check failed: " + "; ".join(problems),
                             "The task is not done yet. Fix it, or give evidence that can be checked.")
+        if success and self.config.use_lessons:
+            self.learn_lesson()
         self.result = self.report(success, args.get("summary") or "", evidence)
         return {"ok": True, "result": "finished", "error": None, "hint": None}
+
+    def learn_lesson(self):
+        """After a checked success: store a short reusable lesson. Never let this break the run."""
+        try:
+            lesson, usage = lessons.learn(self.llm, self.task, self.call_log, self.tools.desktop.mode_log)
+            self.count_tokens(usage)
+            self.event("lesson", lesson)
+        except Exception as e:
+            self.event("lesson", f"not saved: {type(e).__name__}")
 
     def give_up(self, reason):
         done = "; ".join(self.achieved[-8:]) or "nothing yet"

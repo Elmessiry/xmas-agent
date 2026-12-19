@@ -27,7 +27,9 @@ class LLM:
 
     def chat(self, messages, tools, effort=None):
         """One model call. effort None = no thinking, else 'low' or 'high'."""
-        kwargs = {"model": self.model, "messages": messages, "tools": tools}
+        kwargs = {"model": self.model, "messages": messages}
+        if tools:
+            kwargs["tools"] = tools
         if effort:
             kwargs["extra_body"] = {"thinking": {"type": "enabled"}}
             kwargs["reasoning_effort"] = effort

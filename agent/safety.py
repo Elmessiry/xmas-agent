@@ -82,7 +82,8 @@ def _command_words(code):
     words = []
     for part in re.split(r"[|;{}()]|&&", code):
         part = re.sub(r"^\s*\$[\w:]+\s*[-+]?=\s*", "", part).strip()  # drop "$x = " in front
-        if not part or part.startswith(("$", "'", '"', "-", "[", "@", "#", ".", ",")) or re.match(r"^\d", part):
+        if not part or part.startswith(("$", "'", '"', "-", "[", "@", "#", ".", ",")) or re.match(r"^\d", part) \
+                or re.match(r"^[a-z_]\w*\s*=(?!=)", part):  # "key = value" in a hashtable is not a command
             continue
         m = WORD.match(part)
         if m:
