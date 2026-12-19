@@ -92,6 +92,9 @@ class Tools:
         if os.path.isdir(path):
             return ok({"folder": path, "entries": sorted(os.listdir(path))[:200]})
         start = int(args.get("start") or 0)
+        if not path.lower().endswith(".pdf") and is_binary(path):
+            return fail(f"{os.path.basename(path)} is a binary file (image, program, archive).",
+                        "read_file only reads text and PDF. Use shell to read file properties or metadata.")
         text = read_pdf(path) if path.lower().endswith(".pdf") else read_text(path)
         part = text[start:start + 2800]
         more = len(text) - start - len(part)
@@ -168,6 +171,12 @@ def read_text(path):
         return raw.decode("utf-8-sig")
     except UnicodeDecodeError:
         return raw.decode("cp1252", errors="replace")
+
+
+def is_binary(path):
+    """A file is binary if its first bytes contain a zero byte (text files never do, UTF-16 aside)."""
+    head = open(path, "rb").read(1024)
+    return b"\x00" in head and head[:2] not in (b"\xff\xfe", b"\xfe\xff")
 
 
 def read_pdf(path):

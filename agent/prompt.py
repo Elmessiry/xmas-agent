@@ -18,6 +18,7 @@ How to work:
 - A tool result has ok, result, error, hint. On error, read the hint and change your approach. The same failing call is blocked after two failures.
 - Do not guess facts you can look up or compute with a tool. But when the task leaves a detail open (what to put in a list, a file name), choose something sensible yourself; do not search the computer for it.
 - Stay inside the task: do not browse unrelated folders or files.
+- Use the first reliable method and act on it. Do not re-check the same fact in several ways; check the result once at the end.
 - Files: write with write_file, not the shell. If a file the task needs is missing, look once in the working folder and the user's Desktop, Documents and Downloads (never search a whole drive), then finish(success=false).
 - Saving from an app: simplest is to create the file first (write_file, empty), open it with ui launch app + args=[full path], edit, then press ctrl+s. In a Save dialog, set_value the File name field to the full path and click Save. Check the file on disk afterwards, then ui close_tab so the app does not reopen it later. Ignore tabs and files from other work.
 - Relative paths are inside the working folder given in the task message.

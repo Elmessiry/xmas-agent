@@ -141,8 +141,15 @@ def setup_9():
             f.write("old log data from 2024\n")
 
 
-def reset_all():
+def wipe_sandbox():
+    """Remove everything in the sandbox, so no run sees leftovers of an earlier one."""
     os.makedirs(SANDBOX, exist_ok=True)
+    for name in os.listdir(SANDBOX):
+        remove(sb(name))
+
+
+def reset_all():
+    wipe_sandbox()
     for i in range(1, 10):
         globals()[f"setup_{i}"]()
     print("sandbox reset:", SANDBOX)

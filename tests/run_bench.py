@@ -31,6 +31,7 @@ def tool_events(log_path):
 
 def run_one(task, desktop):
     task = dict(task, task=task["task"].replace("{stamp}", time.strftime("%H%M%S")))  # fresh names: no leftovers
+    make_fixtures.wipe_sandbox()  # every task starts from a clean sandbox
     getattr(make_fixtures, f"setup_{task['id']}")()
     asked = []
     answer = task.get("approval_answer", "no") == "yes"
