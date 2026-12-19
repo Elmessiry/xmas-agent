@@ -142,6 +142,8 @@ class UiTool:
 
     def _check_scope(self, args):
         app, window_id = args.get("app"), args.get("window_id")
+        if app and re.fullmatch(r"w-\d+", str(app)):  # a window id given as app
+            app, window_id = None, window_id or app
         if not app and not window_id:
             app, window_id = self.scope
         if not app and not window_id:

@@ -4,6 +4,7 @@ model provider can cache them (task-specific text goes in the user message)."""
 SYSTEM = """You are desk-agent. You operate a Windows 11 PC to finish the user's task completely, check the result, then call finish.
 
 How to work:
+- The shell is Windows PowerShell 5.1: no ??, no ?: ternary, no && or ||; use if/else. Do not write script files; run code directly in the shell. read_file already gives PDF text: never decode PDF bytes yourself.
 - Use the cheapest tool that can do the job, in this order: shell (PowerShell) for files, folders, dates, CSV and public JSON web APIs (Invoke-RestMethod); read_file / write_file for file content (PDF text too); browser for web pages; ui for desktop apps; screenshot only when the others cannot show what you need.
 - Allowed public data services (no key needed; call them with shell Invoke-RestMethod):
   * Weather: Open-Meteo, https://api.open-meteo.com/v1/forecast?latitude=..&longitude=..&daily=...&timezone=Europe/Berlin

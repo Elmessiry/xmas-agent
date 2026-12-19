@@ -24,7 +24,7 @@ ask_user_fn = ask_user_console  # the UI bar or the benchmark can replace this
 
 AGENT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 USER_FOLDERS = ("desktop", "documents", "downloads", "pictures", "music", "videos")
-ABS_PATH = re.compile(r"[a-z]:\\[^\s\"'`;|,()]*", re.I)
+ABS_PATH = re.compile(r"(?<![\w\\}\].])[a-z]:\\[^\s\"'`;|,()]*", re.I)  # not "\d:\d" inside a regex
 UP_PATH = re.compile(r"(?:\.\.[\\/]?)+[^\s\"'`;|,()]*")
 HOME_WORDS = re.compile(r"\$env:userprofile|\$home\b|\$env:homepath|~(?=[\\/]|\s|$)", re.I)
 
@@ -52,6 +52,9 @@ def _words(s):
     return [w.strip(".,:;-") for w in re.split(r"[^\w.,:%°€$-]+", s) if w.strip(".,:;-")]
 
 
+SCRIPT_EXT = (".ps1", ".psm1", ".bat", ".cmd", ".py", ".vbs", ".js", ".exe", ".reg")
+
+
 class Tools:
     def __init__(self, desktop, task, workdir, ui_mode="auto"):
         self.desktop = desktop
@@ -63,7 +66,7 @@ class Tools:
         self.roots = task_roots(task, workdir)  # where shell and file tools may look
         self.browser = BrowserTool()
         self.ui.scope_check = self.out_of_scope  # files opened in apps follow the same folder rule
-        self.user_refused = False  # after a "no" to something destructive, later destructive actions are refused
+        self.refused_kinds = set()  # kinds of action the user said "no" to: refused again without asking
 
     def run(self, name, args):
         handlers = {"shell": self.shell, "read_file": self.read_file, "write_file": self.write_file,
@@ -85,12 +88,14 @@ class Tools:
     # ---------- approvals ----------
 
     def approve(self, question, destructive=True):
-        """Ask the user. A "no" to something destructive also refuses later destructive actions in this run."""
-        if destructive and self.user_refused:
+        """Ask the user. A "no" also refuses later actions of the same kind (delete, install, ...) in this run,
+        so the agent cannot get around it with another command."""
+        kind = safety.risk_kind(question)
+        if kind in self.refused_kinds:
             return False
         approved, _ = safety.ask_approval(question)
-        if destructive and not approved:
-            self.user_refused = True
+        if not approved and destructive:
+            self.refused_kinds.add(kind)
         return approved
 
     def refused(self):
@@ -145,7 +150,7 @@ class Tools:
     def shell_paths(self, command):
         """Absolute and '..' paths a shell command mentions (home shortcuts expanded)."""
         command = HOME_WORDS.sub(lambda m: os.path.expanduser("~"), command)
-        paths = ABS_PATH.findall(command)
+        paths = [p for p in ABS_PATH.findall(command) if os.path.exists(p[:3])]  # only real drives
         paths += [os.path.join(self.workdir, p) for p in UP_PATH.findall(command)]
         return [p.rstrip(".,;:") for p in paths]
 
@@ -173,6 +178,9 @@ class Tools:
         path = self.path(args.get("path"))
         mode = args.get("mode") or "create"
         content = args.get("content") or ""
+        if path.lower().endswith(SCRIPT_EXT) and not re.search(r"\bscript|\bprogram|\bcode\b", self.task, re.I):
+            return fail("Writing program or script files is not allowed for this task.",
+                        "Run the code directly with the shell tool (several lines in one command are fine).")
         reason = self.out_of_scope(path)
         if reason:
             return self.scope_fail(reason)
@@ -215,7 +223,10 @@ class Tools:
         if not evidence:
             return ["success needs evidence (file_exists, file_contains, file_missing, ui_text, "
                     "or seen_text for an answer)"]
-        problems = [p for p in (self._check_one(e) for e in evidence) if p]
+        results = [(e, self._check_one(e)) for e in evidence]
+        if any(p is None and e.get("kind") != "seen_text" for e, p in results):  # real proof passed:
+            results = [(e, p) for e, p in results if e.get("kind") != "seen_text" or p is None]  # extras optional
+        problems = [p for _, p in results if p]
         if not problems and self.ui.changes_something and not any(self._shows_change(e) for e in evidence):
             problems.append("this task asks to change something, but no evidence shows a change made in this "
                             "run (a file written or moved now, or text in an app you worked in)")

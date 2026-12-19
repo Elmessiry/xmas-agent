@@ -83,6 +83,8 @@ class BrowserTool:
 
     def do_open(self, args, approve):
         url = args.get("url") or ""
+        if url.lower().startswith("file:") or re.match(r"^[a-z]:[\\/]", url, re.I):
+            return fail("The browser only opens web pages.", "Read local files with read_file (PDFs too).")
         if not url.startswith(("http://", "https://")):
             url = "https://" + url
         page = self._open_page()

@@ -115,6 +115,25 @@ approver = console_approver  # the UI bar or the benchmark can replace this
 waited_seconds = 0.0  # time spent waiting for the user; not counted against the time limit
 
 
+RISK_KINDS = [  # first match wins; a "no" blocks the whole kind for the rest of the run
+    ("delete", r"remove-item|\bdel\b|\brm\b|\brd\b|rmdir|erase|clear-|::delete|format-volume|\bdelete\b"),
+    ("install", r"install|winget|choco|npm|\bpip\b|msiexec|update-"),
+    ("send", r"mail|-method\s+post|\bsend\b|\bsubmit\b|\bbuy\b|\border\b|\bpay"),
+    ("settings", r"\breg\b|itemproperty|set-item|netsh|schtasks|executionpolicy|set-date|enable-|disable-|settings"),
+    ("run program", r"powershell|pwsh|\bcmd\b|wscript|cscript|mshta|rundll32|invoke-expression|\biex\b|start-process|&"),
+    ("overwrite", r"overwrite|move|rename|copy|replace|-force|set-content|out-file|::write"),
+]
+
+
+def risk_kind(question):
+    """Which kind of risky action a question is about, e.g. 'delete' or 'install'."""
+    low = question.lower().split("\n")[0].replace("run powershell", "")  # the reason, not the whole command
+    for kind, pattern in RISK_KINDS:
+        if re.search(pattern, low):
+            return kind
+    return "other: " + low[:80]
+
+
 def ask_approval(question):
     """Ask the user. Returns (approved, seconds spent waiting)."""
     global waited_seconds
