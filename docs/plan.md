@@ -25,7 +25,7 @@
 - [x] Check: all 9 tasks run
 
 ## M3 — speed
-- [ ] fix the two slowest tasks, record before/after numbers
+- [x] fix the two slowest tasks (4: 83.7s -> 8.0s, 7: 60.5s -> 16.8s), numbers in decisions.md
 
 ## M4 — UI bar
 - [ ] always-on-top bar: text box, live steps, Stop, Approve/Reject, final steps/seconds/tokens

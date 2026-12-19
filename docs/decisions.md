@@ -54,3 +54,9 @@ Format: decision — why. Change any of these by telling me.
 - Transitous (api.transitous.org, MOTIS) explicitly allows automated use without a key, if the project is open-source and non-commercial, every request sends a User-Agent with app name + contact, and results link to transitous.org/sources. Pending: user decision and contact to put in the User-Agent; DB coverage still to verify with one live query.
 - VRR OpenVRR: allowed for live single queries but production access needs approval by email; efa.vrr.de is not covered by its terms. DB API Marketplace needs an account.
 - Notepad: the agent closes its own tab when done (ui close_tab), refused in code for tabs it did not open or that are unsaved, so Notepad has nothing of ours to restore.
+
+## M3: the two slowest tasks (single runs each; before = bench 12:49, after = 12:59/13:00)
+| task | before | after | what changed |
+|---|---|---|---|
+| 4 train departure | 27 steps, 83.7 s, 287k tokens | 4 steps, 8.0 s, 14k tokens | Transitous (allowed, no key) listed as transit source; dead API no longer tried |
+| 7 notepad list | 23 steps, 60.5 s, 154k tokens | 8 steps, 16.8 s, 30k tokens | agent closes its own tab (no restored leftovers); line-break-tolerant type readback |
