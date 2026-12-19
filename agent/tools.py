@@ -7,7 +7,7 @@ import time
 from agent import safety
 from agent.browser_tool import BrowserTool
 from agent.stop import Stopped
-from agent.ui_tool import ACTION_TASK, EDITOR_APPS, UiTool, tree_matches
+from agent.ui_tool import EDITOR_APPS, UiTool, render_tree, tree_matches
 from desktop.base import fail, ok
 
 
@@ -258,7 +258,8 @@ class Tools:
         if kind == "ui_text":
             app = e.get("app") or self.ui.scope[0]
             snap = self.desktop.snapshot(app=app)
-            found = snap["ok"] and tree_matches(snap["result"]["tree"], text)
+            found = snap["ok"] and (tree_matches(snap["result"]["tree"], text)
+                                    or matches(text, render_tree(snap["result"]["tree"], cap=100000)))
             return None if found else f"{app} does not show {text!r}"
         if kind == "seen_text":  # an answer: its key fact must appear in data a tool returned this run
             if len(" ".join(_words(text))) < 2:
