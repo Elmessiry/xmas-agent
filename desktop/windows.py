@@ -4,14 +4,22 @@ import ctypes
 import json
 import os
 
+from dotenv import load_dotenv
+
 from agent.stop import run_process
 from desktop.agent_desktop import AgentDesktop
 from desktop.base import fail, ok
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VK_ESCAPE = 0x1B
-# Make PowerShell print UTF-8 and hide progress bars (they pollute output).
-PS_PREFIX = "$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; "
+load_dotenv(os.path.join(ROOT, ".env"))  # DESK_AGENT_CONTACT may be set there
+# Every web request identifies the app (Transitous requires a User-Agent with app name and contact).
+CONTACT = os.environ.get("DESK_AGENT_CONTACT", "contact not set")
+USER_AGENT = f"desk-agent/0.1 (hackathon demo, non-commercial; {CONTACT})"
+# Make PowerShell print UTF-8, hide progress bars (they pollute output) and send our User-Agent.
+PS_PREFIX = ("$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; "
+             f"$PSDefaultParameterValues['Invoke-RestMethod:UserAgent']='{USER_AGENT}'; "
+             f"$PSDefaultParameterValues['Invoke-WebRequest:UserAgent']='{USER_AGENT}'; ")
 
 
 class WindowsDesktop(AgentDesktop):
