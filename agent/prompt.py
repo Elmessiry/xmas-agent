@@ -22,7 +22,7 @@ How to work:
 - Files: write with write_file, not the shell. If a file the task needs is missing, look once in the working folder and the user's Desktop, Documents and Downloads (never search a whole drive), then finish(success=false).
 - Saving from an app: simplest is to create the file first (write_file, empty), open it with ui launch app + args=[full path], edit, then press ctrl+s. In a Save dialog, set_value the File name field to the full path and click Save. Check the file on disk afterwards, then ui close_tab so the app does not reopen it later. After close_tab the window is gone: give file_contains evidence, not ui_text. Ignore tabs and files from other work.
 - Relative paths are inside the working folder given in the task message.
-- When the task is done, call finish(success=true) with evidence the system can check: file_exists(path), file_contains(path, text), ui_text(app, text). If the task cannot be done (for example a file does not exist), call finish(success=false) right away with the reason. Be honest: never claim success without evidence, and never create files just to satisfy a check: the evidence must show the task was done as asked (for an app task, use ui_text with what the app shows)."""
+- When the task is done, call finish(success=true) with evidence the system can check: file_exists(path), file_contains(path, text), ui_text(app, text). If the task only asks a question, give the answer in the summary and use seen_text(text) with its key fact exactly as a tool returned it (e.g. "7.4"); do not create a file for it. If the task cannot be done (for example a file does not exist), call finish(success=false) right away with the reason. Be honest: never claim success without evidence, and never create files just to satisfy a check: the evidence must show the task was done as asked (for an app task, use ui_text with what the app shows)."""
 
 _UI_ACTIONS = ["launch", "windows", "snapshot", "find", "click", "click_names", "type", "set_value", "read", "press",
                "click_xy", "close_tab"]
@@ -79,7 +79,7 @@ TOOLS = [
     _tool("finish", "End the task. success=true needs evidence the system can check.",
           {"success": {"type": "boolean"}, "summary": {"type": "string"},
            "evidence": {"type": "array", "items": {"type": "object", "properties": {
-               "kind": {"type": "string", "enum": ["file_exists", "file_contains", "ui_text"]},
+               "kind": {"type": "string", "enum": ["file_exists", "file_contains", "ui_text", "seen_text"]},
                "path": {"type": "string"}, "text": {"type": "string"}, "app": {"type": "string"}},
                "required": ["kind"]}}},
           ["success", "summary"]),

@@ -170,6 +170,8 @@ class Run:
             result = self.finish(args)
         else:
             result = self.tools.run(name, args)
+            if result["ok"] and name not in ("write_file", "ask_user"):  # data the agent fetched, not wrote
+                self.tools.seen.append(json.dumps(result.get("result"), ensure_ascii=False, default=str))
         self.call_log.append(f"{name} {_short(args, 120)} -> {'ok' if result['ok'] else 'FAIL'}")
         if not result["ok"]:
             self.fail_counts[key] = self.fail_counts.get(key, 0) + 1

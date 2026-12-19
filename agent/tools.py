@@ -26,6 +26,7 @@ class Tools:
         self.desktop = desktop
         self.workdir = workdir
         self.ui = UiTool(desktop, task, self.approve, ui_mode)
+        self.seen = []  # results of read-only tool calls, for seen_text evidence
         self.browser = BrowserTool()
         self.user_refused = False  # after a "no" to something destructive, later destructive actions are refused
 
@@ -147,7 +148,7 @@ class Tools:
         """Return a list of problems; empty means every check passed."""
         problems = []
         if not evidence:
-            return ["success needs evidence (file_exists, file_contains or ui_text)"]
+            return ["success needs evidence (file_exists, file_contains, ui_text, or seen_text for an answer)"]
         for e in evidence:
             problem = self._check_one(e)
             if problem:
@@ -169,6 +170,11 @@ class Tools:
             snap = self.desktop.snapshot(app=e.get("app"))
             found = snap["ok"] and tree_matches(snap["result"]["tree"], text)
             return None if found else f"{e.get('app')} does not show {text!r}"
+        if kind == "seen_text":  # an answer: its key fact must appear in data a tool returned this run
+            if len(_norm(text)) < 2:
+                return "seen_text needs the key fact of the answer, e.g. a number or name"
+            found = any(_norm(text) in _norm(s) for s in self.seen)
+            return None if found else f"{text!r} was not in any tool result of this run"
         return f"unknown evidence kind {kind!r}"
 
 
