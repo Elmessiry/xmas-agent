@@ -59,6 +59,7 @@ class Bar:
         self.stop_btn = tk.Button(top, text="Stop", width=7, command=self.stop, state="disabled")
         self.stop_btn.pack(side="left", padx=(6, 0))
 
+        self.top = top
         self.log = tk.Text(root, height=12, bg="#111", fg=FG, font=("Consolas", 9), wrap="word", bd=0)
         self.log.pack(fill="both", expand=True, padx=8)
         self.log.tag_config("fail", foreground="#ff7b72")
@@ -66,11 +67,11 @@ class Bar:
         self.log.tag_config("dim", foreground=DIM)
 
         self.ask_frame = tk.Frame(root, bg="#3a2a00")
+        buttons = tk.Frame(self.ask_frame, bg="#3a2a00")
+        buttons.pack(fill="x", padx=6, pady=(4, 2))
         self.ask_label = tk.Label(self.ask_frame, bg="#3a2a00", fg="#ffd866", wraplength=590, justify="left",
                                   font=("Segoe UI", 10))
-        self.ask_label.pack(fill="x", padx=6, pady=(4, 2))
-        buttons = tk.Frame(self.ask_frame, bg="#3a2a00")
-        buttons.pack(fill="x", padx=6, pady=(0, 4))
+        self.ask_label.pack(fill="x", padx=6, pady=(0, 4))
         self.reply = tk.Entry(buttons, font=("Segoe UI", 10))
         self.yes_btn = tk.Button(buttons, text="Approve", width=10, command=lambda: self.reply_with(True))
         self.no_btn = tk.Button(buttons, text="Reject", width=10, command=lambda: self.reply_with(False))
@@ -152,7 +153,9 @@ class Bar:
 
     def on_ask(self, data):
         question, is_approval = data
-        self.ask_label.config(text=("Approve? " if is_approval else "Question: ") + question)
+        short = question if len(question) <= 300 else question[:300] + " ..."
+        self.ask_label.config(text=("Approve? " if is_approval else "Question: ") + short)
+        self.write(("APPROVAL: " if is_approval else "QUESTION: ") + question + "\n", "fail")
         for w in (self.reply, self.yes_btn, self.no_btn, self.send_btn):
             w.pack_forget()
         if is_approval:
@@ -162,7 +165,7 @@ class Bar:
             self.reply.delete(0, "end")
             self.reply.pack(side="left", fill="x", expand=True)
             self.send_btn.pack(side="left", padx=6)
-        self.ask_frame.pack(fill="x", padx=8, before=self.status)
+        self.ask_frame.pack(fill="x", padx=8, pady=(0, 6), after=self.top)
         self.root.bell()
 
     def on_outline(self, rect):

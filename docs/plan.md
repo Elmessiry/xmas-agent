@@ -28,8 +28,8 @@
 - [x] fix the two slowest tasks (4: 83.7s -> 8.0s, 7: 60.5s -> 16.8s), numbers in decisions.md
 
 ## M4 — UI bar
-- [ ] always-on-top bar: text box, live steps, Stop, Approve/Reject, final steps/seconds/tokens
-- [ ] outline where the agent is about to click
+- [x] always-on-top bar: task box, live steps, Stop, Approve/Reject, final steps/seconds/tokens (tested: Calculator run, Reject on delete)
+- [x] outline where the agent is about to click (built; to be confirmed by eye)
 
 ## M5 — only if everything passes
 - [ ] remember short lessons from successful runs
