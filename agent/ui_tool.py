@@ -4,9 +4,19 @@ The model sees compact text like:   button "Seven" @s3x:e12
 Refs belong to the latest snapshot. After every action we return a short
 new observation (the visible texts of the window) so the model can verify.
 """
+import base64
+import io
+import math
+import os
 import re
+import time
+
+from PIL import Image
 
 from desktop.base import fail, ok
+
+SHOT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "logs", "shots")
+MAX_IMAGE_PIXELS = 1300 * 1300  # images are resized to about this many pixels in total
 
 TEXT_ROLES = {"statictext", "textfield", "document", "heading", "text", "label", "edit", "textarea"}
 RISKY_CLICK = re.compile(r"\b(delete|remove|send|buy|purchase|pay|order|install|uninstall|erase|format|"
@@ -94,6 +104,8 @@ class UiTool:
         self.window_apps = {}   # window id -> app, for windows we may touch
         self.ref_names = {}     # ref -> element name, from snapshots/finds we showed
         self.scope = (None, None)  # last (app, window_id) used
+        self.shot = None           # last screenshot: window, bounds and scale, for click_xy
+        self.written = set()       # texts this run put into fields (those may be changed freely)
 
     # ---------- privacy: only apps the task mentions or we launched ----------
 
@@ -125,7 +137,7 @@ class UiTool:
         handler = getattr(self, "do_" + str(action), None)
         if not handler:
             return fail(f"Unknown ui action '{action}'.", "Use one of: launch, windows, snapshot, find, click, "
-                        "click_names, type, set_value, read, press.")
+                        "click_names, type, set_value, read, press, click_xy.")
         return handler(args)
 
     def _mode(self, args):
@@ -251,16 +263,78 @@ class UiTool:
         res = self.desktop.press(keys, *scope, mode=self._mode(args))
         return self._with_observation(res)
 
+    def do_screenshot(self, args):
+        """Picture of one window only (never the whole screen: privacy)."""
+        scope, error = self._check_scope(args)
+        if error:
+            return error
+        window = self._window_for(*scope)
+        if not window:
+            return fail("No visible window for that app.", "Launch the app first.")
+        os.makedirs(SHOT_DIR, exist_ok=True)
+        path = os.path.join(SHOT_DIR, time.strftime("shot-%H%M%S.png"))
+        res = self.desktop.screenshot(window["id"], path)
+        if not res["ok"]:
+            return res
+        image = Image.open(path)
+        scale = min(1.0, math.sqrt(MAX_IMAGE_PIXELS / (image.width * image.height)))
+        small = image.resize((round(image.width * scale), round(image.height * scale)))
+        buf = io.BytesIO()
+        small.convert("RGB").save(buf, format="JPEG", quality=80)
+        # Windows 11 windows have invisible side borders: the picture is narrower than the frame.
+        offset_x = max(0.0, (window["bounds"]["width"] - image.width) / 2)
+        self.shot = {"window_id": window["id"], "bounds": window["bounds"], "scale": scale, "offset_x": offset_x}
+        return ok({"image": f"{small.width}x{small.height}, attached below",
+                   "how_to_click": "ui click_xy with x, y in this image and target = what you click"},
+                  image_b64=base64.b64encode(buf.getvalue()).decode())
+
+    def do_click_xy(self, args):
+        """Click at a point of the last screenshot; scaled back to real window pixels."""
+        if not self.shot:
+            return fail("No screenshot yet.", "Take a ui screenshot first; x, y are in that image.")
+        x, y, target = args.get("x"), args.get("y"), args.get("target") or ""
+        if x is None or y is None:
+            return fail("click_xy needs x and y.", "Use coordinates from the last screenshot.")
+        if (not target or RISKY_CLICK.search(target)) and not self.approve(
+                f"Click '{target or 'unknown element'}' at ({x}, {y}) in the screenshot?"):
+            return self._refused()
+        s = self.shot
+        wx, wy = x / s["scale"] + s["offset_x"], y / s["scale"]
+        res = self.desktop.click_xy(s["window_id"], wx, wy, s["bounds"], self._mode(args))
+        return self._with_observation(res)
+
     # ---------- helpers ----------
+
+    def _window_for(self, app, window_id):
+        res = self.desktop.windows()
+        if not res["ok"]:
+            return None
+        process = (self.desktop.resolve(app) or "").lower()
+        for w in res["result"]:
+            if w["minimized"]:
+                continue
+            if (window_id and w["id"] == window_id) or (not window_id and (w["app"] or "").lower() == process):
+                return w
+        return None
 
     def _write(self, kind, args):
         ref, text = args.get("ref"), args.get("text")
         if not ref or text is None:
             return fail(f"{kind} needs 'ref' and 'text'.", "Find the text field's ref with ui snapshot or find.")
+        before = self.desktop.read(ref)
+        current = ((before.get("result") or {}).get("value") or "") if before["ok"] else ""
+        if current.strip() and current not in self.written and not self.approve(
+                f"The field already contains text the agent did not write ({len(current)} chars, "
+                f"starting '{current[:40]}'). Change it?"):
+            return fail("The user did not approve changing existing text.",
+                        "Use an empty field or a new file instead (e.g. create the file with write_file, "
+                        "then ui launch the app with args=[path]).")
         fn = self.desktop.type_text if kind == "type" else self.desktop.set_value
         res = fn(ref, text, self._mode(args))
         if res["ok"]:
             back = self.desktop.read(ref)
+            if back["ok"]:
+                self.written.add((back.get("result") or {}).get("value") or "")
             res["result"] = {"delivered": (res["result"] or {}).get("disposition", {}).get("delivery"),
                              "field_now": (back.get("result") or {}).get("value") if back["ok"] else None}
         return res

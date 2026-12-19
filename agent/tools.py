@@ -3,6 +3,7 @@
 import os
 
 from agent import safety
+from agent.browser_tool import BrowserTool
 from agent.stop import Stopped
 from agent.ui_tool import UiTool, tree_matches
 from desktop.base import fail, ok
@@ -24,11 +25,14 @@ class Tools:
         self.desktop = desktop
         self.workdir = workdir
         self.ui = UiTool(desktop, task, self.approve, ui_mode)
+        self.browser = BrowserTool()
         self.user_refused = False  # after one "no", every later risky action is refused too
 
     def run(self, name, args):
         handlers = {"shell": self.shell, "read_file": self.read_file, "write_file": self.write_file,
-                    "ui": self.ui.run, "ask_user": self.ask_user}
+                    "ui": self.ui.run, "ask_user": self.ask_user,
+                    "browser": lambda a: self.browser.run(a, self.approve),
+                    "screenshot": self.ui.do_screenshot}
         if name not in handlers:
             return fail(f"Unknown tool '{name}'.", f"Use one of: {', '.join(handlers)}, finish.")
         try:
@@ -37,6 +41,9 @@ class Tools:
             raise
         except Exception as e:  # no exception ends a run
             return fail(f"{name} crashed: {type(e).__name__}: {e}", "Try different arguments or another tool.")
+
+    def close(self):
+        self.browser.close()
 
     # ---------- approvals ----------
 

@@ -48,6 +48,14 @@ class Desktop:
     def press(self, keys, app=None, window_id=None, mode="auto"):
         raise NotImplementedError
 
+    def screenshot(self, window_id, path):
+        """Save a PNG of one window; return ok({path, width, height})."""
+        raise NotImplementedError
+
+    def click_xy(self, window_id, x, y, bounds, mode="auto"):
+        """Click at a point inside a window, in physical pixels from its top-left."""
+        raise NotImplementedError
+
     # --- operating system ---
     def shell(self, command, cwd, timeout):
         """Run a shell command. Return ok({exit_code, stdout, stderr})."""

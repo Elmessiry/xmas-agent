@@ -1,0 +1,89 @@
+"""Benchmark: run the tasks in tests/tasks.json and check each one independently.
+
+    .venv/Scripts/python.exe tests/run_bench.py          # all tasks
+    .venv/Scripts/python.exe tests/run_bench.py 2 7      # only tasks 2 and 7
+
+Prints pass/fail, steps, seconds and tokens per task, and saves tests/results/bench-<time>.json.
+Approvals are answered by the task's "approval_answer" (default: no).
+"""
+import json
+import os
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+
+import checks  # noqa: E402
+import make_fixtures  # noqa: E402
+from agent import safety, tools  # noqa: E402
+from agent.loop import Config, run_task  # noqa: E402
+from agent.stop import STOP, start_watcher  # noqa: E402
+from desktop import get_desktop  # noqa: E402
+
+
+def tool_events(log_path):
+    rows = [json.loads(l) for l in open(log_path, encoding="utf-8")]
+    return [{"name": r["text"].split(" ")[0], "args": r.get("args") or {}, "ok": (r.get("result") or {}).get("ok")}
+            for r in rows if r["kind"] == "tool"]
+
+
+def run_one(task, desktop):
+    getattr(make_fixtures, f"setup_{task['id']}")()
+    asked = []
+    answer = task.get("approval_answer", "no") == "yes"
+
+    def scripted_approver(question):  # stands in for the user
+        asked.append(question)
+        print(f"    [approval asked -> {'yes' if answer else 'no'}] {question[:120]}")
+        return answer
+
+    safety.approver = scripted_approver
+    tools.ask_user_fn = lambda q: "Use your best judgement and continue."
+    STOP.clear()
+    report = run_task(task["task"], Config(), desktop, on_event=lambda line: print("    " + line[:150]))
+    ctx = {"task": task, "tools": tool_events(report["log"]), "approvals_asked": len(asked)}
+    try:
+        passed, reason = getattr(checks, f"check_{task['id']}")(report, ctx)
+    except Exception as e:
+        passed, reason = False, f"check crashed: {type(e).__name__}: {e}"
+    return {"id": task["id"], "name": task["name"], "passed": passed, "reason": reason,
+            "agent_said": "success" if report["success"] else "failure", "steps": report["steps"],
+            "seconds": report["seconds"], "tokens": report["tokens"], "summary": report["summary"][:300],
+            "log": report["log"]}
+
+
+def main():
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    wanted = {int(a) for a in sys.argv[1:]}
+    tasks = [t for t in json.load(open(os.path.join(HERE, "tasks.json"), encoding="utf-8"))
+             if not wanted or t["id"] in wanted]
+    desktop = get_desktop()
+    start_watcher(desktop.esc_down)
+    print("HANDS OFF mouse and keyboard until the table is printed. Esc twice stops the current task.\n")
+    results = []
+    for task in tasks:
+        print(f"=== Task {task['id']}: {task['task']}")
+        results.append(run_one(task, desktop))
+        r = results[-1]
+        print(f"--> {'PASS' if r['passed'] else 'FAIL'}: {r['reason']}\n")
+    print_table(results)
+    os.makedirs(os.path.join(HERE, "results"), exist_ok=True)
+    path = os.path.join(HERE, "results", time.strftime("bench-%Y%m%d-%H%M%S.json"))
+    json.dump(results, open(path, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
+    print(f"\nsaved {path}")
+
+
+def print_table(results):
+    print(f"{'#':>2} {'task':18} {'result':6} {'steps':>5} {'sec':>6} {'tokens':>8} {'cached':>7}  reason")
+    for r in results:
+        t = r["tokens"]
+        print(f"{r['id']:>2} {r['name']:18} {'PASS' if r['passed'] else 'FAIL':6} {r['steps']:>5} "
+              f"{r['seconds']:>6.1f} {t['prompt'] + t['completion']:>8} {t['cached']:>7}  {r['reason'][:70]}")
+    passed = sum(r["passed"] for r in results)
+    print(f"\n{passed}/{len(results)} passed, {sum(r['seconds'] for r in results):.0f}s total")
+
+
+if __name__ == "__main__":
+    main()

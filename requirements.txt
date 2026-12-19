@@ -4,3 +4,4 @@ playwright
 pypdf
 pillow
 uiautomation
+fpdf2

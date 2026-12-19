@@ -82,7 +82,7 @@ class AgentDesktop(Desktop):
         if not env.get("ok"):
             return self._result(env)
         rows = [{"id": w["id"], "app": w.get("app_name"), "title": w.get("title"),
-                 "minimized": w.get("minimized")} for w in env["data"]]
+                 "minimized": w.get("minimized"), "bounds": w.get("bounds")} for w in env["data"]]
         return ok(rows)
 
     # ---------- accessibility tree ----------
@@ -121,6 +121,24 @@ class AgentDesktop(Desktop):
 
     def read(self, ref):
         return self._result(self._run(["get", ref]))
+
+    def screenshot(self, window_id, path):
+        """PNG of one window (physical pixels). Returns ok({path, width, height, scale_factor})."""
+        return self._result(self._run(["screenshot", "--window-id", window_id, path]))
+
+    def click_xy(self, window_id, x, y, bounds, mode="auto"):
+        """Click a point inside a window (physical pixels from its top-left corner).
+        Headless first; if the point is covered or refused, bring the window forward (headed) and click."""
+        if mode != "headed":
+            env = self._run(["mouse-click", "--window-id", window_id, "--window-xy", f"{int(x)},{int(y)}"])
+            if env.get("ok") or mode == "headless":
+                return self._result(env, "headless")
+        self._run(["focus-window", "--window-id", window_id, "--headed"])
+        sx, sy = int(bounds["x"] + x), int(bounds["y"] + y)
+        env = self._run(["mouse-click", f"--xy={sx},{sy}", "--headed"])
+        if env.get("ok"):
+            self.mode_log.append(("click_xy", "headed"))
+        return self._result(env, "headed")
 
     def press(self, keys, app=None, window_id=None, mode="auto"):
         env, used = self._run_with_mode("press", ["press", keys, *self._scope(app, window_id)], mode)

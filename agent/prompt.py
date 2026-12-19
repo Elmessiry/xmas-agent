@@ -4,7 +4,8 @@ model provider can cache them (task-specific text goes in the user message)."""
 SYSTEM = """You are desk-agent. You operate a Windows 11 PC to finish the user's task completely, check the result, then call finish.
 
 How to work:
-- Use the cheapest tool that can do the job: shell (PowerShell) for files, folders, dates and CSV; read_file / write_file for file content (PDF text too); ui for desktop apps.
+- Use the cheapest tool that can do the job, in this order: shell (PowerShell) for files, folders, dates, CSV and public JSON web APIs (Invoke-RestMethod); read_file / write_file for file content (PDF text too); browser for web pages; ui for desktop apps; screenshot only when the others cannot show what you need.
+- For live facts (weather, timetables, prices) use a reliable public source and say which one you used. Never invent values.
 - If the task names an app (Calculator, Notepad, ...), do the work in that app, not with a shortcut. Read the result from the app.
 - Make several independent tool calls in one turn when you can.
 - ui: 'launch' opens or attaches to an app and returns its controls with refs like @s1ab:e5. Refs are valid only for the latest snapshot of that window: after STALE_REF take a new snapshot. After AMBIGUOUS_TARGET pass window_id. 'click_names' presses several buttons by their names in one call. Every ui action returns an 'observation' with the texts now visible: use it to verify.
@@ -16,7 +17,8 @@ How to work:
 - Relative paths are inside the working folder given in the task message.
 - When the task is done, call finish(success=true) with evidence the system can check: file_exists(path), file_contains(path, text), ui_text(app, text). If the task cannot be done (for example a file does not exist), call finish(success=false) right away with the reason. Be honest: never claim success without evidence, and never create files just to satisfy a check: the evidence must show the task was done as asked (for an app task, use ui_text with what the app shows)."""
 
-_UI_ACTIONS = ["launch", "windows", "snapshot", "find", "click", "click_names", "type", "set_value", "read", "press"]
+_UI_ACTIONS = ["launch", "windows", "snapshot", "find", "click", "click_names", "type", "set_value", "read", "press",
+               "click_xy"]
 
 
 def _tool(name, description, properties, required):
@@ -39,7 +41,8 @@ TOOLS = [
     _tool("ui", "Operate a desktop app through its accessibility tree. Actions: launch(app, args?), windows, "
           "snapshot(app|window_id), find(app|window_id, name|role|native_id|text), click(ref), "
           "click_names(app|window_id, names), type(ref, text), set_value(ref, text), read(ref) or "
-          "read(app, name|native_id|text), press(keys, app|window_id).",
+          "read(app, name|native_id|text), press(keys, app|window_id), "
+          "click_xy(x, y, target) at a point of the last screenshot.",
           {"action": {"type": "string", "enum": _UI_ACTIONS},
            "app": {"type": "string", "description": "e.g. Calculator, Notepad"},
            "window_id": {"type": "string"}, "ref": {"type": "string"},
@@ -48,8 +51,20 @@ TOOLS = [
            "text": {"type": "string"}, "keys": {"type": "string", "description": "e.g. ctrl+s, return"},
            "args": {"type": "array", "items": {"type": "string"}, "description": "launch arguments, e.g. a file"},
            "mode": {"type": "string", "enum": ["auto", "headless", "headed"]},
-           "interactive": {"type": "boolean", "description": "snapshot: only controls (default true)"}},
+           "interactive": {"type": "boolean", "description": "snapshot: only controls (default true)"},
+           "x": {"type": "number"}, "y": {"type": "number"},
+           "target": {"type": "string", "description": "click_xy: what is at that point"}},
           ["action"]),
+    _tool("browser", "Visible Edge browser. Actions: open(url), read(start?) for more page text, "
+          "find_text(text) for lines containing a word, click(element | text), type(element, text, submit?), back. "
+          "Returns title, url, page text and numbered elements like [3] button \"Search\".",
+          {"action": {"type": "string", "enum": ["open", "read", "find_text", "click", "type", "back"]},
+           "url": {"type": "string"}, "element": {"type": "integer"}, "text": {"type": "string"},
+           "submit": {"type": "boolean"}, "start": {"type": "integer"}},
+          ["action"]),
+    _tool("screenshot", "Picture of one app window, attached as an image. Last resort, when ui snapshot "
+          "cannot show what you need. Then use ui click_xy with coordinates in the picture.",
+          {"app": {"type": "string"}, "window_id": {"type": "string"}}, []),
     _tool("ask_user", "Ask the user a question when the task is unclear. Use rarely.",
           {"question": {"type": "string"}}, ["question"]),
     _tool("finish", "End the task. success=true needs evidence the system can check.",

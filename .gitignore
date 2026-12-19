@@ -4,3 +4,5 @@ node_modules/
 __pycache__/
 logs/
 *.pyc
+tests/.expected.json
+tests/results/
