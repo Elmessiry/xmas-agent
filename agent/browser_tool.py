@@ -91,21 +91,23 @@ class BrowserTool:
         return ok(self.observe())
 
     def do_search(self, args, approve):
-        """Search like a person: Google first, Bing if Google shows a captcha."""
+        """Search like a person: type the words into Bing's search box (no captcha for normal use)."""
         query = args.get("text") or args.get("query") or ""
         if not query:
             return fail("search needs 'text'.", "Pass the search words, e.g. text='next train Düsseldorf Köln'.")
         page = self._open_page()
-        page.goto("https://www.google.com/?hl=en", wait_until="domcontentloaded", timeout=20000)
+        page.goto("https://www.bing.com/?setlang=en", wait_until="domcontentloaded", timeout=20000)
         self.close_cookie_banner()
-        box = page.locator("textarea[name=q], input[name=q]").first
-        if box.count():
-            box.fill(query)
-            box.press("Enter")
-            self._settle()
-        if not box.count() or "sorry" in page.url or "unusual traffic" in self.page_text().lower():
-            page.goto("https://www.bing.com/search?q=" + urllib.parse.quote(query), wait_until="domcontentloaded",
-                      timeout=20000)
+        box = page.locator("#sb_form_q").first
+        box.click(timeout=8000)
+        box.fill(query, timeout=8000)  # typed visibly into the search box
+        box.press("Enter")
+        try:
+            page.wait_for_url("**/search?**", timeout=6000)
+        except Exception:  # Enter swallowed (e.g. by suggestions): open the results page directly
+            page.goto("https://www.bing.com/search?setlang=en&q=" + urllib.parse.quote(query),
+                      wait_until="domcontentloaded", timeout=20000)
+        self._settle(idle_ms=4000)
         return ok(self.observe())
 
     def do_read(self, args, approve):
@@ -172,8 +174,9 @@ class BrowserTool:
         for pattern in (CONSENT_REJECT, CONSENT_ACCEPT):
             for frame in self.page.frames:
                 try:
-                    button = frame.get_by_role("button", name=pattern).first
-                    if button.count() and button.is_visible():
+                    clickable = frame.locator("button, a, [role=button], [role=link], div[tabindex]")
+                    button = clickable.filter(has_text=pattern).first
+                    if button.count() and button.is_visible() and len(button.inner_text(timeout=1000)) < 60:
                         label = button.inner_text(timeout=1000).strip()
                         button.click(timeout=3000)
                         self._settle()
