@@ -123,6 +123,12 @@ class AgentDesktop(Desktop):
 
     def type_text(self, ref, text, mode="auto"):
         env, used = self._run_with_mode("type", ["type", ref, text], mode)
+        if not env.get("ok") and "Post-action state" in str(env.get("error")):
+            # Delivered, but the readback differs, often only in line breaks (\r\n vs \n). Check it ourselves.
+            back = self._run(["get", ref, "--property", "value"])
+            value = (back.get("data") or {}).get("value") or ""
+            if _same_text(text, value) or _same_text(text, value[-len(text) - 50:]):
+                return ok({"disposition": {"delivery": "delivered_verified_by_readback"}}, mode=used)
         return self._result(env, used)
 
     def set_value(self, ref, text, mode="auto"):
@@ -153,6 +159,12 @@ class AgentDesktop(Desktop):
     def press(self, keys, app=None, window_id=None, mode="auto"):
         env, used = self._run_with_mode("press", ["press", keys, *self._scope(app, window_id)], mode)
         return self._result(env, used)
+
+
+def _same_text(sent, seen):
+    """Equal apart from line-break style and surrounding spaces, or sent text found inside the field."""
+    norm = lambda t: " ".join(t.replace("\r\n", "\n").replace("\r", "\n").split())
+    return bool(norm(sent)) and norm(sent) in norm(seen)
 
 
 def _code(env):
