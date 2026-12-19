@@ -30,7 +30,7 @@ observe -> decide (LLM picks tool calls) -> act -> verify
   repeated look-only calls return the earlier result; at most two web searches before a result is opened;
   stale or ambiguous screen elements are clicked by position.
 - **Lessons:** short notes from successful runs are given as hints to similar tasks later (`lessons.json`, local).
-- **Limits:** 30 steps and 150 s per task (time spent waiting for you does not count).
+- **Limits:** 60 steps and 400 s per task (time spent waiting for you does not count).
 
 Model: DeepSeek (OpenAI-compatible API).
 

@@ -21,8 +21,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 @dataclass
 class Config:
-    max_steps: int = 30
-    max_seconds: int = 150
+    max_steps: int = 60
+    max_seconds: int = 400
     model: str = "deepseek-flash"
     base_url: str = "https://api.deepseek.com"
     api_timeout: int = 60
@@ -228,10 +228,11 @@ class Run:
 
     def remember_read(self, name, args, result):
         acted = "cookie_banner" in str(result.get("result"))  # a read that clicked a banner changed the page
-        if not self.is_read(name, args) or acted:
+        navigates = name == "browser" and args.get("action") in ("open", "search")  # new page: old reads are stale
+        if not self.is_read(name, args) or acted or navigates:
             self.changes += 1  # anything else may have changed the screen, a file or a page
-        elif result["ok"]:
-            self.reads.append((name, args, self.changes, result))
+        if self.is_read(name, args) and not acted and result["ok"]:
+            self.reads.append((name, args, self.changes, result))  # after the change: an identical repeat is caught
 
     def repeated_read(self, name, args):
         """The earlier result if this read was already done and nothing changed since; else None."""

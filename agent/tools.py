@@ -2,6 +2,7 @@
 (except Stopped, which ends the run on purpose)."""
 import os
 import re
+import urllib.parse
 import time
 
 from agent import lessons, safety
@@ -56,8 +57,16 @@ WEB_FROM_SHELL = re.compile(r"\b(invoke-restmethod|invoke-webrequest|irm|iwr|cur
                             r"net\.webclient|httpclient|urllib|requests\.", re.I)
 UI_FROM_SHELL = re.compile(r"uiautomation|automationelement|sendkeys|sendwait|mouse_event|setcursorpos|"
                            r"keybd_event|sendinput|appactivate", re.I)
+WATCH_WORDS = r"\b(using|use|with)\s+(the\s+|a\s+)?mouse\b"
 BROWSER_TASK = re.compile(r"\b(in|with|using|use|via)\s+(the\s+|a\s+|my\s+)?(web\s+)?(browser|chrome)\b|"
                           r"\b(headed|visibly|so i can (see|watch))\b", re.I)
+WATCH = re.compile(r"\b(headed|visibly|so i can (see|watch))\b|" + WATCH_WORDS, re.I)  # the user wants to watch each move
+def _is_deep_link(url):
+    """A link straight into results (query string or a long path) instead of a site's start page."""
+    parts = urllib.parse.urlparse(url if "://" in url else "https://" + url)
+    return bool(parts.query) or len([p for p in parts.path.split("/") if p]) > 1
+
+
 ASK_EVERY_TIME = {"delete", "send", "system objects"}  # one "yes" never covers the next one of these
 SCRIPT_EXT = (".ps1", ".psm1", ".bat", ".cmd", ".py", ".vbs", ".js", ".exe", ".reg")
 
@@ -66,7 +75,7 @@ class Tools:
     def __init__(self, desktop, task, workdir, ui_mode="auto"):
         self.desktop = desktop
         self.workdir = workdir
-        self.ui = UiTool(desktop, task, self.approve, ui_mode)
+        self.ui = UiTool(desktop, task, self.approve, "headed" if WATCH.search(task or "") else ui_mode)  # watch: real mouse
         self.seen = []  # results of read-only tool calls, for seen_text evidence
         self.task = task
         self.started = time.time()  # files changed after this were changed by this run
@@ -80,6 +89,7 @@ class Tools:
         self.approved_kinds = set()  # kinds the user said yes to in this run
         self.browser_task = bool(BROWSER_TASK.search(task or ""))  # the user wants to watch it in the browser
         self.browser_worked = False  # a page was opened, clicked or typed in
+        self.watch = bool(WATCH.search(task or ""))  # "using the mouse", "headed": every step visible on the page
 
     def run(self, name, args):
         handlers = {"shell": self.shell, "read_file": self.read_file, "write_file": self.write_file,
@@ -248,6 +258,10 @@ class Tools:
     # ---------- user ----------
 
     def use_browser(self, args):
+        if self.watch and args.get("action") == "open" and _is_deep_link(args.get("url") or ""):
+            return fail("The user wants to watch: open the site's start page and use it like a person.",
+                        "Open e.g. https://www.kayak.com, then type into the fields, pick suggestions "
+                        "(press 'ArrowDown, Enter') and click the buttons.")
         res = self.browser.run(args, self.approve)
         url = str((res.get("result") or {}).get("url", "")) if isinstance(res.get("result"), dict) else ""
         raw_data = "/api/" in url or url.endswith(".json")  # an API answer in a tab is not a website to watch

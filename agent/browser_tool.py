@@ -227,7 +227,11 @@ class BrowserTool:
         keys = [k.strip() for k in str(args.get("keys") or args.get("text") or "").split(",") if k.strip()]
         if not keys:
             return fail("press needs 'keys'.", "Example: keys='ArrowDown, Enter' picks the first suggestion.")
+        names = {"ctrl": "Control", "control": "Control", "alt": "Alt", "shift": "Shift", "win": "Meta",
+                 "cmd": "Meta", "enter": "Enter", "return": "Enter", "esc": "Escape", "tab": "Tab",
+                 "down": "ArrowDown", "up": "ArrowUp", "left": "ArrowLeft", "right": "ArrowRight"}
         for key in keys:
+            key = "+".join(names.get(k.strip().lower(), k.strip()) for k in key.split("+"))  # ctrl+r -> Control+r
             self.page.keyboard.press(key)
             self.page.wait_for_timeout(300)  # slow enough to watch
         self._settle()
