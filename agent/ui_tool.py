@@ -109,6 +109,7 @@ class UiTool:
         self.scope = (None, None)  # last (app, window_id) used
         self.shot = None           # last screenshot: window, bounds and scale, for click_xy
         self.written = set()       # texts this run put into fields (those may be changed freely)
+        self.own_files = set()     # file names this run opened or saved in an app (only their tabs may be closed)
 
     # ---------- privacy: only apps the task mentions or we launched ----------
 
@@ -142,7 +143,7 @@ class UiTool:
         handler = getattr(self, "do_" + str(action), None)
         if not handler:
             return fail(f"Unknown ui action '{action}'.", "Use one of: launch, windows, snapshot, find, click, "
-                        "click_names, type, set_value, read, press, click_xy.")
+                        "click_names, type, set_value, read, press, click_xy, close_tab.")
         return handler(args)
 
     def _mode(self, args):
@@ -155,6 +156,7 @@ class UiTool:
         res = self.desktop.launch(app, args.get("args"), self._mode(args))
         if not res["ok"]:
             return res
+        self.own_files.update(os.path.basename(a).lower() for a in args.get("args") or [] if "." in a)
         info = res["result"]
         self._allow(app, info["app"], info["app"].rsplit(".", 1)[0])
         self.window_apps[info["window_id"]] = info["app"]
@@ -268,6 +270,27 @@ class UiTool:
         res = self.desktop.press(keys, *scope, mode=self._mode(args))
         return self._with_observation(res)
 
+    def do_close_tab(self, args):
+        """Close the tab/document this run opened (so the app does not reopen it next time).
+        Refused for tabs the agent did not open, and for unsaved tabs."""
+        scope, error = self._check_scope(args)
+        if error:
+            return error
+        window = self._window_for(*scope)
+        if not window:
+            return fail("No such window.", "Use ui windows to see window ids.")
+        title = window.get("title") or ""
+        if title.startswith("*"):
+            return fail("The tab has unsaved changes.", "Save it first (ctrl+s), then close it.")
+        name = title.split(" - ")[0].strip().lower()
+        if name not in self.own_files:
+            return fail(f"'{title}' was not opened by this task; it stays open.",
+                        "Only tabs of files you opened or saved in this run can be closed.")
+        res = self.desktop.press("ctrl+w", window_id=window["id"], mode="headed")
+        if res["ok"]:
+            res["result"] = f"closed tab '{name}'"
+        return res
+
     def do_screenshot(self, args):
         """Picture of one window only (never the whole screen: privacy)."""
         scope, error = self._check_scope(args)
@@ -335,6 +358,8 @@ class UiTool:
             return fail("The user did not approve changing existing text.",
                         "Use an empty field or a new file instead (e.g. create the file with write_file, "
                         "then ui launch the app with args=[path]).")
+        if is_form_field and "." in text:  # e.g. a file name typed into a Save dialog
+            self.own_files.add(os.path.basename(text).lower())
         fn = self.desktop.type_text if kind == "type" else self.desktop.set_value
         res = fn(ref, text, self._mode(args))
         if res["ok"]:

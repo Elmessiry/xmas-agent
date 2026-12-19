@@ -48,3 +48,9 @@ Format: decision — why. Change any of these by telling me.
 - Every tool result carries a budget note (steps/seconds left); near the end the agent is told to wrap up.
 - Benchmark checks are independent of the agent's claim; task 7 uses a fresh file name per run because Notepad restores old tabs.
 - Benchmark history (all 9 tasks): 7(6 honest) -> 3 -> 7 -> 6 -> 6 -> 8/9. Failures were mostly false approval prompts, plus task 4 live-data instability.
+
+## Train data research (2026-12-19)
+- v6.db.transport.rest is shut down (README: "not operational anymore"; DB HAFAS switched off).
+- Transitous (api.transitous.org, MOTIS) explicitly allows automated use without a key, if the project is open-source and non-commercial, every request sends a User-Agent with app name + contact, and results link to transitous.org/sources. Pending: user decision and contact to put in the User-Agent; DB coverage still to verify with one live query.
+- VRR OpenVRR: allowed for live single queries but production access needs approval by email; efa.vrr.de is not covered by its terms. DB API Marketplace needs an account.
+- Notepad: the agent closes its own tab when done (ui close_tab), refused in code for tabs it did not open or that are unsaved, so Notepad has nothing of ours to restore.

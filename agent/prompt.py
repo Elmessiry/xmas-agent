@@ -16,12 +16,12 @@ How to work:
 - Do not guess facts you can look up or compute with a tool. But when the task leaves a detail open (what to put in a list, a file name), choose something sensible yourself; do not search the computer for it.
 - Stay inside the task: do not browse unrelated folders or files.
 - Files: write with write_file, not the shell. If a file the task needs is missing, look once in the working folder and the user's Desktop, Documents and Downloads (never search a whole drive), then finish(success=false).
-- Saving from an app: simplest is to create the file first (write_file, empty), open it with ui launch app + args=[full path], edit, then press ctrl+s. In a Save dialog, set_value the File name field to the full path and click Save. Check the file on disk afterwards.
+- Saving from an app: simplest is to create the file first (write_file, empty), open it with ui launch app + args=[full path], edit, then press ctrl+s. In a Save dialog, set_value the File name field to the full path and click Save. Check the file on disk afterwards, then ui close_tab so the app does not reopen it later. Ignore tabs and files from other work.
 - Relative paths are inside the working folder given in the task message.
 - When the task is done, call finish(success=true) with evidence the system can check: file_exists(path), file_contains(path, text), ui_text(app, text). If the task cannot be done (for example a file does not exist), call finish(success=false) right away with the reason. Be honest: never claim success without evidence, and never create files just to satisfy a check: the evidence must show the task was done as asked (for an app task, use ui_text with what the app shows)."""
 
 _UI_ACTIONS = ["launch", "windows", "snapshot", "find", "click", "click_names", "type", "set_value", "read", "press",
-               "click_xy"]
+               "click_xy", "close_tab"]
 
 
 def _tool(name, description, properties, required):
@@ -45,7 +45,8 @@ TOOLS = [
           "snapshot(app|window_id), find(app|window_id, name|role|native_id|text), click(ref), "
           "click_names(app|window_id, names), type(ref, text), set_value(ref, text), read(ref) or "
           "read(app, name|native_id|text), press(keys, app|window_id), "
-          "click_xy(x, y, target) at a point of the last screenshot.",
+          "click_xy(x, y, target) at a point of the last screenshot, close_tab(app|window_id) closes the saved "
+          "tab of a file you opened.",
           {"action": {"type": "string", "enum": _UI_ACTIONS},
            "app": {"type": "string", "description": "e.g. Calculator, Notepad"},
            "window_id": {"type": "string"}, "ref": {"type": "string"},
