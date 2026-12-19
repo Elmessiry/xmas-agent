@@ -32,7 +32,7 @@
 - [x] outline where the agent is about to click (built; to be confirmed by eye)
 
 ## M5 — only if everything passes
-- [ ] remember short lessons from successful runs
+- [x] remember short lessons from successful runs (lessons.json; top 3 similar ones given as hints)
 - [ ] second operating system
 
 ## M6 — from 17:00 (no new features)
