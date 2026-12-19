@@ -1,0 +1,42 @@
+# Plan
+
+## M0 — prove the stack (30 min max)
+- [ ] Windows Python runs from WSL (.venv)
+- [ ] DeepSeek: one text call
+- [ ] DeepSeek: one tool call
+- [ ] DeepSeek: one image call
+- [ ] agent-desktop presses Calculator buttons and reads the display
+- [ ] agent-desktop types in Notepad and reads it back
+- [ ] Playwright opens visible Edge
+
+## M1 — core loop
+- [ ] loop observe -> decide -> act -> verify
+- [ ] tools: shell, read_file/write_file, ui, finish
+- [ ] step log
+- [ ] double Esc stop
+- [ ] Check: task 2 passes
+
+## M2 — breadth and robustness
+- [ ] browser tool (Playwright/Edge)
+- [ ] PDF text, screenshot tool with coordinate scaling
+- [ ] recovery: retries, block twice-failed action, no-progress replan, limits
+- [ ] approvals for risky actions
+- [ ] benchmark: tests/tasks.json, generated fixtures, runner
+- [ ] Check: all 9 tasks run
+
+## M3 — speed
+- [ ] fix the two slowest tasks, record before/after numbers
+
+## M4 — UI bar
+- [ ] always-on-top bar: text box, live steps, Stop, Approve/Reject, final steps/seconds/tokens
+- [ ] outline where the agent is about to click
+
+## M5 — only if everything passes
+- [ ] remember short lessons from successful runs
+- [ ] second operating system
+
+## M6 — from 17:00 (no new features)
+- [ ] run from separate non-admin Windows account
+- [ ] reset script
+- [ ] two rehearsals
+- [ ] list of known limits
