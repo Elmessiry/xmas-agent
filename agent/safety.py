@@ -70,10 +70,6 @@ def shell_risk(command):
     """Return None if the command is safe, else a reason why it needs approval."""
     low = command.lower()
     code = STRING.sub("''", low)  # text in quotes (URLs, messages, filters) is data, not commands
-    m = STARTED.search(low)
-    runner = next((w for w, _ in _statements(code) if w.removesuffix(".exe") in RUNNERS), None)
-    if m or runner:
-        return f"risky: runs '{m.group(0) if m else runner}'"
     for pattern in SHELL_WRITE_PATTERNS:
         m = re.search(pattern, code)
         if m:
@@ -82,6 +78,11 @@ def shell_risk(command):
         m = re.search(pattern, text)
         if m:
             return f"risky: '{m.group(0).strip()}'"
+    # Running a program comes after deletes, sends, ...: "already approved to run python" must not hide a delete.
+    m = STARTED.search(low)
+    runner = next((w for w, _ in _statements(code) if w.removesuffix(".exe") in RUNNERS), None)
+    if m or runner:
+        return f"risky: runs '{m.group(0) if m else runner}'"
     for word, rest in _statements(code):
         if word in READ_ONLY_USE and not re.match(READ_ONLY_USE[word], rest):
             if word in SETTING_TOOLS and re.search(r"duplicate|import|delete|\badd\b|create|\bnew\b", rest):
