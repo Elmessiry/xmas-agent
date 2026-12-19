@@ -26,7 +26,7 @@ class AgentDesktop(Desktop):
 
     # ---------- running the CLI ----------
 
-    def _run(self, args, timeout=30):
+    def _run(self, args, timeout=20):
         """Run one agent-desktop command and return its JSON envelope."""
         code, out, err = run_process([self.exe, *args], timeout=timeout)
         try:
@@ -67,7 +67,7 @@ class AgentDesktop(Desktop):
         cmd = ["launch", self.launch_id(app)]
         for a in args or []:
             cmd += ["--arg", a]
-        env, used = self._run_with_mode("launch", cmd, mode)
+        env, used = self._run_with_mode("launch", cmd + ["--timeout", "12000"], mode)
         if not env.get("ok"):
             return self._result(env)
         data = env["data"]
@@ -119,8 +119,8 @@ class AgentDesktop(Desktop):
         env, used = self._run_with_mode("set-value", ["set-value", ref, text], mode)
         return self._result(env, used)
 
-    def read(self, ref):
-        return self._result(self._run(["get", ref]))
+    def read(self, ref, prop="text"):
+        return self._result(self._run(["get", ref, "--property", prop]))
 
     def screenshot(self, window_id, path):
         """PNG of one window (physical pixels). Returns ok({path, width, height, scale_factor})."""

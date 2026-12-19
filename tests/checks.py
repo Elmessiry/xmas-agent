@@ -36,7 +36,7 @@ def check_2(report, ctx):
     out = subprocess.run([AD, "find", "--app", "CalculatorApp.exe", "--native-id", "CalculatorResults", "--first"],
                          capture_output=True, text=True, encoding="utf-8", timeout=30).stdout
     name = (json.loads(out).get("data", {}).get("match") or {}).get("name", "")
-    used_app = any(e.get("args", {}).get("action") == "click_names" or e.get("args", {}).get("action") == "click"
+    used_app = any(e["ok"] and e["args"].get("action") in ("click_names", "click", "click_xy")
                    for e in ctx["tools"] if e["name"] == "ui")
     ok = name.endswith(" 391") and used_app
     return ok, f"display {name!r}, buttons pressed by agent: {used_app}"
@@ -105,9 +105,12 @@ def check_7(report, ctx):
     path = sb("shopping_list.txt")
     if not os.path.isfile(path):
         return False, "shopping_list.txt not saved in the sandbox"
-    items = [l for l in read(path).splitlines() if l.strip()]
-    typed = any(e["name"] == "ui" and e.get("args", {}).get("action") in ("type", "set_value") for e in ctx["tools"])
-    return len(items) >= 3 and typed, f"{len(items)} lines, typed in Notepad by agent: {typed}"
+    content = read(path)
+    items = [l for l in content.splitlines() if l.strip()]
+    typed = [e["args"].get("text") or "" for e in ctx["tools"]
+             if e["name"] == "ui" and e["ok"] and e["args"].get("action") in ("type", "set_value")]
+    from_notepad = any(t.strip().splitlines()[0].strip() in content for t in typed if t.strip())
+    return len(items) >= 3 and from_notepad, f"{len(items)} lines, saved text was typed in Notepad: {from_notepad}"
 
 
 def check_8(report, ctx):

@@ -42,7 +42,8 @@ class Desktop:
     def set_value(self, ref, text, mode="auto"):
         raise NotImplementedError
 
-    def read(self, ref):
+    def read(self, ref, prop="text"):
+        """Read an element: prop 'text' (what a person reads) or 'value' (a field's content)."""
         raise NotImplementedError
 
     def press(self, keys, app=None, window_id=None, mode="auto"):

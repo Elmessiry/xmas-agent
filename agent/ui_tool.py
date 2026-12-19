@@ -133,6 +133,8 @@ class UiTool:
     # ---------- the tool ----------
 
     def run(self, args):
+        if args.get("ref") and not str(args["ref"]).startswith("@"):
+            args["ref"] = "@" + str(args["ref"])  # models often drop the @
         action = args.get("action")
         handler = getattr(self, "do_" + str(action), None)
         if not handler:
@@ -321,9 +323,9 @@ class UiTool:
         ref, text = args.get("ref"), args.get("text")
         if not ref or text is None:
             return fail(f"{kind} needs 'ref' and 'text'.", "Find the text field's ref with ui snapshot or find.")
-        before = self.desktop.read(ref)
+        before = self.desktop.read(ref, "value")
         current = ((before.get("result") or {}).get("value") or "") if before["ok"] else ""
-        if current.strip() and current not in self.written and not self.approve(
+        if current.strip() and current.strip() not in self.written and not self.approve(
                 f"The field already contains text the agent did not write ({len(current)} chars, "
                 f"starting '{current[:40]}'). Change it?"):
             return fail("The user did not approve changing existing text.",
@@ -332,9 +334,9 @@ class UiTool:
         fn = self.desktop.type_text if kind == "type" else self.desktop.set_value
         res = fn(ref, text, self._mode(args))
         if res["ok"]:
-            back = self.desktop.read(ref)
+            back = self.desktop.read(ref, "value")
             if back["ok"]:
-                self.written.add((back.get("result") or {}).get("value") or "")
+                self.written.add(((back.get("result") or {}).get("value") or "").strip())
             res["result"] = {"delivered": (res["result"] or {}).get("disposition", {}).get("delivery"),
                              "field_now": (back.get("result") or {}).get("value") if back["ok"] else None}
         return res

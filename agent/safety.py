@@ -7,64 +7,79 @@
 import re
 import time
 
-# Words that make a shell command risky.
+# Words that make a shell command risky (checked outside of quoted strings).
 RISKY_PATTERNS = [
     r"\bremove-item\b", r"\b(del|erase|rm|rmdir|rd|ri)\b", r"\bclear-(content|item|recyclebin)\b",
-    r"\bformat-volume\b", r"\bset-content\b", r"\bout-file\b", r"\bcopy-item\b", r"\bcopy\b", r"\bcp\b",
-    r"\bexport-csv\b", r"(?<![>&\d])>(?!>)", r"-force\b",
-    r"\b(set|new|remove)-itemproperty\b", r"\bset-item\b", r"\breg(\.exe)?\b", r"\bset-executionpolicy\b",
-    r"\bstop-(process|computer|service)\b", r"\brestart-", r"\b(install|uninstall)-", r"\bmsiexec\b",
-    r"\bwinget\b", r"\bchoco\b", r"\bnpm\s+(i|install)\b", r"\bpip\s+install\b",
-    r"\bsend-mailmessage\b", r"-method\s+(post|put|delete)\b", r"\binvoke-expression\b", r"\biex\b",
-    r"-verb\s+runas\b", r"-encodedcommand\b", r"\bschtasks\b", r"\bnetsh\b", r"\bset-date\b",
-    r"\b(enable|disable)-", r"\bshutdown\b", r"::(write|delete|move|copy|replace|create|append)",
+    r"\bformat-volume\b", r"\bset-content\b", r"\bout-file\b", r"\btee(-object)?\b", r"\bcopy-item\b",
+    r"\b(copy|cp|cpi)\b", r"\bexport-csv\b", r"(?<![>&\d])>(?!>)",
+    r"\b(new-item|ni|move-item|mv|mi|rename-item|ren)\b[^|;]*-force\b",
+    r"\b(set|new|remove)-itemproperty\b", r"\bset-item\b", r"\breg\b", r"\bset-executionpolicy\b",
+    r"\bstop-(process|computer|service)\b", r"\brestart-", r"\b(install|uninstall|update)-", r"\bwinget\b",
+    r"\bchoco\b", r"\bnpm\s+(i|install)\b", r"\bpip\s+install\b", r"\bsend-mailmessage\b",
+    r"-method\s+(post|put|delete|patch)\b", r"\binvoke-expression\b", r"\biex\b", r"-verb\s+runas\b",
+    r"-encodedcommand\b", r"\bschtasks\b", r"\bnetsh\b", r"\bset-date\b", r"\b(enable|disable)-",
+    r"\bshutdown\b", r"::(write|delete|move|copy|replace|create|append)", r"(^|[;|{(]\s*)&\s",
 ]
 
-# Command words known to be safe (read, create new, append, move, open apps).
+# Programs that can run anything: risky wherever they appear, even inside strings.
+RISKY_ANYWHERE = re.compile(r"\b(cmd|powershell|pwsh|wscript|cscript|mshta|rundll32|regsvr32|msiexec|"
+                            r"bitsadmin|certutil)(\.exe)?\b")
+
+# PowerShell verbs that only read or format data.
+SAFE_VERBS = {"get", "test", "measure", "select", "sort", "group", "where", "foreach", "format", "convertto",
+              "convertfrom", "resolve", "join", "split", "compare", "write", "out", "import"}
+
+# Other command words known to be safe (create new, append, move without -Force, open apps, aliases).
 SAFE_WORDS = {
-    "get-childitem", "get-content", "get-item", "get-date", "get-location", "get-process", "get-startapps",
-    "get-filehash", "get-itemproperty", "get-culture", "test-path", "resolve-path", "join-path", "split-path",
-    "select-object", "where-object", "foreach-object", "sort-object", "measure-object", "group-object",
-    "select-string", "format-table", "format-list", "out-string", "convertto-json", "convertfrom-json",
-    "convertto-csv", "convertfrom-csv", "import-csv", "write-output", "write-host", "new-item", "add-content",
-    "move-item", "rename-item", "start-process", "invoke-restmethod", "invoke-webrequest", "start-sleep",
-    "ls", "dir", "cat", "type", "echo", "pwd", "cd", "set-location", "gci", "gc", "mkdir", "md", "where", "select",
-    "sort", "measure", "foreach", "notepad", "calc", "explorer", "msedge", "start", "get-random", "new-object",
-    "add-type", "out-null", "get-member", "write-error", "get-command", "test-connection", "get-uiculture",
-    "if", "else", "elseif", "foreach", "for", "while", "try", "catch", "finally", "return", "switch",
+    "new-item", "add-content", "move-item", "rename-item", "start-process", "invoke-restmethod", "invoke-webrequest",
+    "start-sleep", "set-location", "new-object", "add-type", "invoke-item", "new-timespan",
+    "ls", "dir", "cat", "type", "echo", "pwd", "cd", "gci", "gc", "gi", "gm", "mkdir", "md", "ni", "where", "select",
+    "sort", "measure", "foreach", "ft", "fl", "sls", "iwr", "irm", "ii", "notepad", "calc", "explorer", "msedge",
+    "start", "if", "else", "elseif", "for", "while", "try", "catch", "finally", "return", "switch", "break",
+    "continue", "param",
 }
 
-WORD = re.compile(r"(?<![\w$.\\/-])([a-z]+(?:-[a-z]+)?)(?=[\s|;(]|$)")
-
-SECRET = re.compile(
-    r"\b(sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16}|xox[bap]-[A-Za-z0-9-]{10,}"
-    r"|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)")
+WORD = re.compile(r"([a-z]+(?:-[a-z]+)?)(?=[\s|;(]|$)")
+STRING = re.compile(r"'[^']*'|\"[^\"]*\"")
 
 
 def shell_risk(command):
     """Return None if the command is safe, else a reason why it needs approval."""
     low = command.lower()
+    m = RISKY_ANYWHERE.search(low)
+    if m:
+        return f"risky: runs '{m.group(0)}'"
+    code = STRING.sub("''", low)  # text in quotes (URLs, messages) is data, not commands
     for pattern in RISKY_PATTERNS:
-        m = re.search(pattern, low)
+        m = re.search(pattern, code)
         if m:
             return f"risky: '{m.group(0).strip()}'"
-    unknown = sorted({w for w in _command_words(low) if w not in SAFE_WORDS})
+    unknown = sorted({w for w in _command_words(code) if not _is_safe(w)})
     if unknown:
         return f"unknown commands: {', '.join(unknown)}"
     return None
 
 
-def _command_words(low):
+def _is_safe(word):
+    return word in SAFE_WORDS or ("-" in word and word.split("-")[0] in SAFE_VERBS)
+
+
+def _command_words(code):
     """The first word of each pipeline/statement part: that is the command being run."""
     words = []
-    for part in re.split(r"[|;{}()]|&&", low):
-        part = part.strip()
-        if not part or part.startswith(("$", "'", '"', "-", "[", "@", "#")) or re.match(r"^\d", part):
+    for part in re.split(r"[|;{}()]|&&", code):
+        part = re.sub(r"^\s*\$[\w:]+\s*[-+]?=\s*", "", part).strip()  # drop "$x = " in front
+        if not part or part.startswith(("$", "'", '"', "-", "[", "@", "#", ".", ",")) or re.match(r"^\d", part):
             continue
         m = WORD.match(part)
         if m:
             words.append(m.group(1))
     return words
+
+
+SECRET = re.compile(
+    r"\b(sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16}|xox[bap]-[A-Za-z0-9-]{10,}"
+    r"|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)")
 
 
 def redact(text):
