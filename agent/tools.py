@@ -21,12 +21,29 @@ def ask_user_console(question):
 ask_user_fn = ask_user_console  # the UI bar or the benchmark can replace this
 
 
+AGENT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+USER_FOLDERS = ("desktop", "documents", "downloads", "pictures", "music", "videos")
+ABS_PATH = re.compile(r"[a-z]:\\[^\s\"'`;|,()]*", re.I)
+UP_PATH = re.compile(r"(?:\.\.[\\/]?)+[^\s\"'`;|,()]*")
+HOME_WORDS = re.compile(r"\$env:userprofile|\$home\b|\$env:homepath|~(?=[\\/]|\s|$)", re.I)
+
+
+def task_roots(task, workdir):
+    """Folders this task may look into: the working folder, plus folders the task itself names."""
+    home = os.path.expanduser("~")
+    roots = [workdir, os.environ.get("TEMP", "")]
+    roots += [os.path.join(home, f.capitalize()) for f in USER_FOLDERS if re.search(rf"\b{f}\b", task.lower())]
+    roots += [p.rstrip(".,;:!?") for p in ABS_PATH.findall(task)]
+    return [os.path.normcase(os.path.normpath(r)) for r in roots if r]
+
+
 class Tools:
     def __init__(self, desktop, task, workdir, ui_mode="auto"):
         self.desktop = desktop
         self.workdir = workdir
         self.ui = UiTool(desktop, task, self.approve, ui_mode)
         self.seen = []  # results of read-only tool calls, for seen_text evidence
+        self.roots = task_roots(task, workdir)  # where shell and file tools may look
         self.browser = BrowserTool()
         self.user_refused = False  # after a "no" to something destructive, later destructive actions are refused
 
@@ -74,6 +91,10 @@ class Tools:
             return fail(f"Writing files with the shell is not allowed ({risk[7:]}).",
                         "Use write_file (mode create or append need no approval). Folders: New-Item -ItemType "
                         "Directory. Moving/renaming: Move-Item / Rename-Item. Then continue.")
+        for p in self.shell_paths(command):
+            reason = self.out_of_scope(p)
+            if reason:
+                return self.scope_fail(reason)
         if self.ui.task_apps & EDITOR_APPS and re.search(r"add-content|\bac\b|-value\b", command, re.I):
             return fail("The task says to write in an app; writing file content with the shell is not allowed.",
                         "Open the file in the app, type the text there and save with ctrl+s.")
@@ -89,8 +110,32 @@ class Tools:
         p = os.path.expandvars(os.path.expanduser(p or ""))
         return os.path.normpath(p if os.path.isabs(p) else os.path.join(self.workdir, p))
 
+    def out_of_scope(self, path):
+        """None if the path is inside this task's folders, else a short reason."""
+        p = os.path.normcase(os.path.normpath(path))
+        agent = os.path.normcase(AGENT_ROOT)
+        if p == agent or p.startswith(agent + os.sep):
+            return f"{path} is the agent's own folder"
+        if any(p == r or p.startswith(r.rstrip(os.sep) + os.sep) for r in self.roots):
+            return None
+        return f"{path} is outside the folders of this task"
+
+    def scope_fail(self, reason):
+        return fail(reason + ".", f"Stay in the working folder {self.workdir} and folders the task names. "
+                    "If what you need is not there, finish with success=false and say where you looked.")
+
+    def shell_paths(self, command):
+        """Absolute and '..' paths a shell command mentions (home shortcuts expanded)."""
+        command = HOME_WORDS.sub(lambda m: os.path.expanduser("~"), command)
+        paths = ABS_PATH.findall(command)
+        paths += [os.path.join(self.workdir, p) for p in UP_PATH.findall(command)]
+        return [p.rstrip(".,;:") for p in paths]
+
     def read_file(self, args):
         path = self.path(args.get("path"))
+        reason = self.out_of_scope(path)
+        if reason:
+            return self.scope_fail(reason)
         if not os.path.exists(path):
             return fail(f"Not found: {path}", "Check the name with shell Get-ChildItem. If it really does not "
                         "exist and the task needs it, finish with success=false.")
@@ -110,6 +155,9 @@ class Tools:
         path = self.path(args.get("path"))
         mode = args.get("mode") or "create"
         content = args.get("content") or ""
+        reason = self.out_of_scope(path)
+        if reason:
+            return self.scope_fail(reason)
         exists = os.path.exists(path)
         key = os.path.abspath(path).lower()
         if content.strip() and os.path.basename(key) in self.ui.own_files and self.ui.task_apps & EDITOR_APPS:
@@ -167,9 +215,9 @@ class Tools:
             content = read_pdf(path) if path.lower().endswith(".pdf") else read_text(path)
             return None if _norm(text) in _norm(content) else f"{path} does not contain {text!r}"
         if kind == "ui_text":
-            snap = self.desktop.snapshot(app=e.get("app"))
+            snap = self.desktop.snapshot(app=e.get("app") or self.ui.scope[0])  # no app named: the last one used
             found = snap["ok"] and tree_matches(snap["result"]["tree"], text)
-            return None if found else f"{e.get('app')} does not show {text!r}"
+            return None if found else f"{e.get('app') or self.ui.scope[0]} does not show {text!r}"
         if kind == "seen_text":  # an answer: its key fact must appear in data a tool returned this run
             if len(_norm(text)) < 2:
                 return "seen_text needs the key fact of the answer, e.g. a number or name"
