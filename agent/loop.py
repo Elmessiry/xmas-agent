@@ -304,6 +304,10 @@ class Run:
             return fail(f"The task names {', '.join(sorted(ui.task_apps))}, but nothing was done in that app.",
                         "Do the work in the named app (type, click or enter keys there; saving alone does "
                         "not count), then check and finish.")
+        if success and self.tools.browser_task and not self.tools.browser_worked:
+            return fail("The task asks to do this in the browser, but no page was opened or used.",
+                        "Do it visibly in the browser: open the site, type and click there, read the answer from "
+                        "the page. A search or an API call alone does not count.")
         if success:
             problems = self.tools.check_evidence(evidence)
             if problems:

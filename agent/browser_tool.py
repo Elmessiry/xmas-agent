@@ -26,6 +26,19 @@ CONSENT_ACCEPT = re.compile(r"^\s*(accept all|alle akzeptieren|akzeptieren|accep
 RISKY_LABEL = re.compile(r"\b(buy|purchase|pay|order now|place order|checkout|send|submit order|delete|"
                          r"subscribe|book now|kaufen|bezahlen|bestellen|senden|löschen)\b", re.I)
 
+# Runs in the page: a red pointer the user can follow (Playwright clicks don't move the Windows mouse).
+POINTER_JS = """([x, y]) => {
+  let p = document.getElementById('__agent_pointer');
+  if (!p) {
+    p = document.createElement('div'); p.id = '__agent_pointer';
+    p.style.cssText = 'position:fixed;z-index:2147483647;width:22px;height:22px;margin:-11px 0 0 -11px;' +
+      'border:3px solid #e00;border-radius:50%;background:rgba(255,0,0,.25);pointer-events:none;' +
+      'transition:left .45s ease, top .45s ease;left:50vw;top:50vh';
+    document.documentElement.appendChild(p);
+  }
+  p.style.left = x + 'px'; p.style.top = y + 'px';
+}"""
+
 # Runs in the page: number the visible interactive elements and describe them in one line each.
 ELEMENTS_JS = """() => {
   const sel = 'a,button,input,select,textarea,[role=button],[role=link],[role=tab],[role=option],[role=combobox],[role=menuitem]';
@@ -127,8 +140,10 @@ class BrowserTool:
         page.goto("https://www.bing.com/?setlang=en", wait_until="domcontentloaded", timeout=20000)
         self.close_cookie_banner()
         box = page.locator("#sb_form_q").first
+        self._point_at(box)
         box.click(timeout=8000)
-        box.fill(query, timeout=8000)  # typed visibly into the search box
+        box.fill("", timeout=8000)
+        box.press_sequentially(query, delay=30, timeout=30000)  # typed visibly into the search box
         box.press("Enter")
         try:
             page.wait_for_url("**/search?**", timeout=6000)
@@ -156,6 +171,7 @@ class BrowserTool:
         if RISKY_LABEL.search(label) and not approve(f"Click '{label}' on {self.page.url}?"):
             return fail("The user did not approve this action.",
                         "Respect the answer: do not try another way. Finish with success=false and explain.")
+        self._point_at(locator)
         locator.click(timeout=8000)
         self._settle()
         return ok(self.observe())
@@ -167,7 +183,10 @@ class BrowserTool:
         if locator.get_attribute("type", timeout=3000) == "password":
             return fail("The agent never types passwords.", "Use action use_saved_login (Chrome's saved password), "
                         "or hand the sign-in to the user with ask_user.")
-        locator.fill(args.get("text") or "", timeout=8000)
+        self._point_at(locator)
+        locator.click(timeout=8000)
+        locator.fill("", timeout=8000)  # replace what was there, then type key by key
+        locator.press_sequentially(args.get("text") or "", delay=40, timeout=30000)  # typed visibly, key by key
         if args.get("submit"):
             locator.press("Enter")
             self._settle()
@@ -209,6 +228,20 @@ class BrowserTool:
             return self.page.locator(f"[data-da='{n}']").first, self.labels.get(n, "")
         text = args.get("text") or ""
         return self.page.get_by_text(text, exact=False).first, text
+
+    def _point_at(self, locator):
+        """Move a visible pointer (and Playwright's mouse) to the element, so the user can follow along."""
+        try:
+            locator.scroll_into_view_if_needed(timeout=3000)
+            box = locator.bounding_box(timeout=3000)
+            if not box:
+                return
+            x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+            self.page.evaluate(POINTER_JS, [x, y])
+            self.page.mouse.move(x, y, steps=12)
+            self.page.wait_for_timeout(500)  # let the pointer arrive before the click
+        except Exception:
+            pass  # showing the pointer must never break the action
 
     def _settle(self, idle_ms=3000):
         """Wait for the page to finish reacting (a condition, not a fixed sleep)."""

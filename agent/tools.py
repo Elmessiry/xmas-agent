@@ -54,6 +54,8 @@ def _words(s):
 
 UI_FROM_SHELL = re.compile(r"uiautomation|automationelement|sendkeys|sendwait|mouse_event|setcursorpos|"
                            r"keybd_event|sendinput|appactivate", re.I)
+BROWSER_TASK = re.compile(r"\b(in|with|using|use|via)\s+(the\s+|a\s+|my\s+)?(web\s+)?(browser|chrome)\b|"
+                          r"\b(headed|visibly|so i can (see|watch))\b", re.I)
 ASK_EVERY_TIME = {"delete", "send", "system objects"}  # one "yes" never covers the next one of these
 SCRIPT_EXT = (".ps1", ".psm1", ".bat", ".cmd", ".py", ".vbs", ".js", ".exe", ".reg")
 
@@ -74,11 +76,13 @@ class Tools:
         self.on_note = lambda text: None  # the run logs notes (e.g. "covered by the task") through this
         self.refused_kinds = set()  # kinds of action the user said "no" to: refused again without asking
         self.approved_kinds = set()  # kinds the user said yes to in this run
+        self.browser_task = bool(BROWSER_TASK.search(task or ""))  # the user wants to watch it in the browser
+        self.browser_worked = False  # a page was opened, clicked or typed in
 
     def run(self, name, args):
         handlers = {"shell": self.shell, "read_file": self.read_file, "write_file": self.write_file,
                     "ui": self.ui.run, "ask_user": self.ask_user,
-                    "browser": lambda a: self.browser.run(a, self.approve),
+                    "browser": self.use_browser,
                     "screenshot": self.ui.do_screenshot}
         if name not in handlers:
             return fail(f"Unknown tool '{name}'.", f"Use one of: {', '.join(handlers)}, finish.")
@@ -237,6 +241,12 @@ class Tools:
         return ok({"path": path, "chars": len(now), "file_ends_with": now[-300:]})
 
     # ---------- user ----------
+
+    def use_browser(self, args):
+        res = self.browser.run(args, self.approve)
+        if res.get("ok") and args.get("action") in ("open", "click", "type"):
+            self.browser_worked = True
+        return res
 
     def ask_user(self, args):
         start = time.time()
