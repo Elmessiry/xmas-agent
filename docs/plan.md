@@ -13,7 +13,7 @@
 - [x] loop observe -> decide -> act -> verify
 - [x] tools: shell, read_file/write_file, ui, finish
 - [x] step log
-- [ ] double Esc stop
+- [x] double Esc stop (confirmed by user)
 - [x] Check: task 2 passes
 
 ## M2 — breadth and robustness
