@@ -123,6 +123,8 @@ class Run:
         """Ask the model what to do next. Returns its tool calls."""
         self.steps += 1
         effort = None if self.trouble == 0 else ("low" if self.trouble == 1 else "high")
+        if self.steps == 1:
+            effort = "high"  # plan once at the start (route, tools, how to check); later steps stay fast
         t = time.time()
         response = self.llm.chat(self.messages, TOOLS, effort)
         self.count_tokens(response.usage)
