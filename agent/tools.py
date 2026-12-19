@@ -52,6 +52,8 @@ def _words(s):
     return [w.strip(".,:;-") for w in re.split(r"[^\w.,:%°€$-]+", s) if w.strip(".,:;-")]
 
 
+WEB_FROM_SHELL = re.compile(r"\b(invoke-restmethod|invoke-webrequest|irm|iwr|curl|wget|start-bitstransfer)\b|"
+                            r"net\.webclient|httpclient|urllib|requests\.", re.I)
 UI_FROM_SHELL = re.compile(r"uiautomation|automationelement|sendkeys|sendwait|mouse_event|setcursorpos|"
                            r"keybd_event|sendinput|appactivate", re.I)
 BROWSER_TASK = re.compile(r"\b(in|with|using|use|via)\s+(the\s+|a\s+|my\s+)?(web\s+)?(browser|chrome)\b|"
@@ -142,6 +144,9 @@ class Tools:
             reason = self.out_of_scope(p)
             if reason:
                 return self.scope_fail(reason)
+        if self.browser_task and WEB_FROM_SHELL.search(command):
+            return fail("This task is to be done in the browser, so web calls from the shell are not allowed.",
+                        "Open the website in the browser, type and click there, and read the answer from the page.")
         if UI_FROM_SHELL.search(command):
             return fail("Driving the screen from the shell is not allowed.", "Use the ui tool (click, type, press, "
                         "click_xy after a screenshot); it can click by name and handles identical elements.")
