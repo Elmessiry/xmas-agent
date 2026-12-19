@@ -43,16 +43,17 @@ def run_one(task, config, desktop):
 
 
 def prompt_loop(config, desktop):
-    """Type a task in plain English, press Enter, repeat. Empty line or 'exit' quits."""
+    """Type a task in plain English, press Enter, repeat. 'exit' quits."""
     print("desk-agent. Type a task in plain English and press Enter. 'exit' to quit.\n")
     while True:
         try:
             task = input("desk-agent> ").strip()
         except (EOFError, KeyboardInterrupt):
             break
-        if task.lower() in ("", "exit", "quit"):
+        if task.lower() in ("exit", "quit"):
             break
-        run_one(task, config, desktop)
+        if task:  # an empty line (a stray Enter) just shows the prompt again
+            run_one(task, config, desktop)
 
 
 if __name__ == "__main__":
