@@ -135,6 +135,7 @@ class UiTool:
         self.worked_in_app = False          # set after a successful click/type/press in an app
         self.window_apps = {}   # window id -> app, for windows we may touch
         self.ref_names = {}     # ref -> element name, from snapshots/finds we showed
+        self.toggles = set()    # refs that are switches or checkboxes
         self.ref_bounds = {}    # ref -> screen rectangle, to click by position when a ref is ambiguous
         self.last_seen = {}     # window -> texts shown after the last action (only changes are shown next time)
         self.scope = (None, None)  # last (app, window_id) used
@@ -298,6 +299,8 @@ class UiTool:
                 return error
         if not ref:
             return fail("click needs 'ref' or 'name'.", "Get refs from ui snapshot or find.")
+        if ref in self.toggles:  # clicking flips blindly; set_switch sets the wanted state and checks it
+            return fail("This is a switch.", f"Use set_switch with ref='{ref}' and on=true or on=false.")
         if not self._approve_click(ref):
             return self._refused()
         self._show_target(ref)
@@ -472,6 +475,9 @@ class UiTool:
         if not self.shot:
             return fail("No screenshot yet.", "Take a ui screenshot first; x, y are in that image.")
         x, y, target = args.get("x"), args.get("y"), args.get("target") or ""
+        if re.search(r"\b(switch|toggle|checkbox)", target, re.I):
+            return fail("This is a switch.", "Use set_switch with name='<its label>' and on=true or on=false; "
+                        "it clicks it for real and reads back the state.")
         if x is None or y is None:
             return fail("click_xy needs x and y.", "Use coordinates from the last screenshot.")
         if (not target or RISKY_CLICK.search(target)) and not self.approve(
@@ -531,6 +537,8 @@ class UiTool:
         return refs
 
     def _collect_refs(self, node, refs):
+        if node.get("ref_id") and node.get("role") in TOGGLE_ROLES:
+            self.toggles.add(node["ref_id"])
         if node.get("ref_id") and node.get("bounds"):
             self.ref_bounds[node["ref_id"]] = node["bounds"]
         if node.get("ref_id") and node.get("name"):

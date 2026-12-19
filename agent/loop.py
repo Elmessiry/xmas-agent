@@ -64,8 +64,9 @@ class Run:
         self.achieved = []        # short notes of what worked, for an honest report
         self.call_log = []        # every call as "tool args -> ok/FAIL", for learning a lesson
         self.reads = []           # (tool, args, change count, result) of successful look-only calls
-        self.changes = 0
-        self.searches_unopened = 0  # web searches since a result was last opened          # how many calls so far may have changed something
+        self.changes = 0          # how many calls so far may have changed something
+        self.searches_unopened = 0  # web searches since a result was last opened
+        self.last_call = False    # the extra finish-only turn at the step limit has been given
         self.fail_kinds = {}      # "tool: error without details" -> count, to stop variants of one mistake
         self.finish_tries = 0     # lessons are learned only when the first finish passes (a clean run)
         self.result = None        # set by finish
@@ -80,9 +81,17 @@ class Run:
         try:
             while self.result is None:
                 limit = self.limit_reached()
-                if limit:
+                if limit and limit.startswith("step") and not self.last_call:
+                    self.last_call = True  # one more turn, only to finish: work done at the last step is not lost
+                    self.messages.append({"role": "user", "content": "Step limit reached. Call finish now: "
+                                          "success with evidence if the task is done, else success=false."})
+                elif limit:
                     return self.give_up(limit)
                 calls = self.decide()
+                if self.last_call:
+                    calls = [c for c in calls or [] if c["function"]["name"] == "finish"]
+                    if not calls:
+                        return self.give_up(limit)
                 progress = self.act(calls) if calls else self.nudge()
                 self.track_progress(progress)
                 self.summarise_old_results()
