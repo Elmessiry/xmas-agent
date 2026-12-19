@@ -206,7 +206,8 @@ class Run:
         ui = self.tools.ui
         if success and ui.task_apps and not ui.worked_in_app:
             return fail(f"The task names {', '.join(sorted(ui.task_apps))}, but nothing was done in that app.",
-                        "Do the work in the named app (type, click or press there), then check and finish.")
+                        "Do the work in the named app (type, click or enter keys there; saving alone does "
+                        "not count), then check and finish.")
         if success:
             problems = self.tools.check_evidence(evidence)
             if problems:

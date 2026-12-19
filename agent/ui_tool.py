@@ -15,6 +15,7 @@ from PIL import Image
 
 from desktop.base import fail, ok
 
+NO_WORK_KEYS = re.compile(r"^\s*(ctrl\+(shift\+)?[sw]|ctrl\+(home|end)|alt\+f4|esc(ape)?|tab|enter)\s*$", re.I)
 before_click_hook = None  # the bar sets this to outline the element about to be clicked: fn(x, y, w, h)
 SHOT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "logs", "shots")
 MAX_IMAGE_PIXELS = 1300 * 1300  # images are resized to about this many pixels in total
@@ -99,6 +100,9 @@ def tree_matches(tree, text, limit=15):
     return found[:limit]
 
 
+EDITOR_APPS = {"notepad", "wordpad", "word", "excel", "paint", "powerpoint"}  # apps whose job is making content
+
+
 class UiTool:
     def __init__(self, desktop, task, approve, default_mode="auto"):
         self.desktop = desktop
@@ -106,7 +110,9 @@ class UiTool:
         self.default_mode = default_mode
         self.allowed = set(desktop.app_names_in(task))  # apps the task mentions
         self.task_apps = {a for a in self.allowed if re.search(  # "in Notepad", "open the calculator": work there
-            rf"\b(in|with|using|use|open|launch|start)\s+(the\s+)?{re.escape(a)}\b", task.lower())}
+            rf"\b(in|with|using|use|open|launch|start)\s+(the\s+)?{re.escape(a)}\b", task.lower())
+            and (a != "word" or re.search(r"\bWord\b", task))}  # "use the word x" is not Microsoft Word
+        self.prewritten = set()  # files whose content write_file wrote this run (shared with Tools)
         self.worked_in_app = False          # set after a successful click/type/press in an app
         self.window_apps = {}   # window id -> app, for windows we may touch
         self.ref_names = {}     # ref -> element name, from snapshots/finds we showed
@@ -149,7 +155,8 @@ class UiTool:
             return fail(f"Unknown ui action '{action}'.", "Use one of: launch, windows, snapshot, find, click, "
                         "click_names, type, set_value, read, press, click_xy, close_tab.")
         res = handler(args)
-        if res.get("ok") and action in ("click", "click_names", "type", "set_value", "click_xy"):
+        if res.get("ok") and (action in ("click", "click_names", "type", "set_value", "click_xy")
+                              or action == "press" and not NO_WORK_KEYS.match(str(args.get("keys") or ""))):
             self.worked_in_app = True
         return res
 
@@ -160,6 +167,12 @@ class UiTool:
         app = args.get("app")
         if not app:
             return fail("launch needs 'app'.", "For example app='Calculator'.")
+        editors = self.task_apps & EDITOR_APPS
+        filled = [a for a in args.get("args") or [] if os.path.abspath(a).lower() in self.prewritten]
+        if editors and filled:
+            return fail(f"{filled[0]} was already filled with write_file, but the task says to write it in "
+                        f"{', '.join(sorted(editors))}.", "Overwrite it with empty content (write_file mode="
+                        "overwrite, content ''), open it in the app, type the text there and save with ctrl+s.")
         res = self.desktop.launch(app, args.get("args"), self._mode(args))
         if not res["ok"]:
             return res

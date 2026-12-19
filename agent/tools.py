@@ -1,11 +1,12 @@
 """Tools the model can call. Each returns {ok, result, error, hint} and never raises
 (except Stopped, which ends the run on purpose)."""
 import os
+import re
 
 from agent import safety
 from agent.browser_tool import BrowserTool
 from agent.stop import Stopped
-from agent.ui_tool import UiTool, tree_matches
+from agent.ui_tool import EDITOR_APPS, UiTool, tree_matches
 from desktop.base import fail, ok
 
 
@@ -18,9 +19,6 @@ def ask_user_console(question):
 
 
 ask_user_fn = ask_user_console  # the UI bar or the benchmark can replace this
-
-
-EDITOR_APPS = {"notepad", "wordpad", "word", "excel", "paint", "powerpoint"}  # apps whose job is making content
 
 
 class Tools:
@@ -75,6 +73,9 @@ class Tools:
             return fail(f"Writing files with the shell is not allowed ({risk[7:]}).",
                         "Use write_file (mode create or append need no approval). Folders: New-Item -ItemType "
                         "Directory. Moving/renaming: Move-Item / Rename-Item. Then continue.")
+        if self.ui.task_apps & EDITOR_APPS and re.search(r"add-content|\bac\b|-value\b", command, re.I):
+            return fail("The task says to write in an app; writing file content with the shell is not allowed.",
+                        "Open the file in the app, type the text there and save with ctrl+s.")
         if risk and not self.approve(f"Run PowerShell ({risk}):\n    {command}",
                                      destructive=not risk.startswith("unknown")):
             return self.refused()
@@ -108,16 +109,16 @@ class Tools:
         path = self.path(args.get("path"))
         mode = args.get("mode") or "create"
         content = args.get("content") or ""
-        editors = self.ui.task_apps & EDITOR_APPS
-        if content.strip() and editors:  # "write ... in Notepad": the text must be typed in that app
-            return fail(f"The task says to do this in {', '.join(sorted(editors))}.",
-                        "write_file may only create an EMPTY file here. Create it empty, open it in the app, "
-                        "type the content there, save with ctrl+s.")
         exists = os.path.exists(path)
+        key = os.path.abspath(path).lower()
+        if content.strip() and os.path.basename(key) in self.ui.own_files and self.ui.task_apps & EDITOR_APPS:
+            return fail("This file is open in the app the task names.", "Type the text in the app and save with "
+                        "ctrl+s; do not write the file behind the app's back.")
         if mode == "create" and exists:
             return fail(f"{path} already exists.", "Use mode='append' to add to it, or mode='overwrite' "
                         "(needs the user's approval).")
-        loses_nothing = exists and _norm(read_text(path)) in _norm(content)  # old text is all still there
+        loses_nothing = exists and (_norm(read_text(path)) in _norm(content)  # old text is all still there
+                                    or key in self.ui.prewritten)              # or we wrote it ourselves
         if mode == "overwrite" and exists and not loses_nothing and not self.approve(f"Overwrite existing file {path}?"):
             return self.refused()
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -128,6 +129,10 @@ class Tools:
         with open(path, "a" if mode == "append" else "w", encoding="utf-8", newline="\r\n") as f:
             f.write(content)
         now = read_text(path)
+        if now.strip():
+            self.ui.prewritten.add(key)
+        else:
+            self.ui.prewritten.discard(key)
         return ok({"path": path, "chars": len(now), "file_ends_with": now[-300:]})
 
     # ---------- user ----------
