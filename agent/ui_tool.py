@@ -318,10 +318,13 @@ class UiTool:
         on = bool(args["on"])
         if not self._approve_click(ref):
             return self._refused()
+        if self._is_on(ref) == on:
+            return ok({"switch": self.ref_names.get(ref, ref), "now": "on" if on else "off", "note": "already so"})
         self._show_target(ref)
-        self.desktop.set_checked(ref, on, self._mode(args))
-        if self._is_on(ref) != on and ref in self.ref_bounds:  # some apps ignore the invisible click: use the mouse
-            self._click_position(ref)
+        if ref in self.ref_bounds:
+            self._click_position(ref)  # a real mouse click first: proven to work on switches (e.g. Windows Settings)
+        if self._is_on(ref) != on:
+            self.desktop.set_checked(ref, on, self._mode(args))  # fallback: the invisible accessibility way
         state = self._is_on(ref)
         res = ok({"switch": self.ref_names.get(ref, ref), "now": {True: "on", False: "off"}.get(state, "unknown")})
         if state is not None and state != on:
