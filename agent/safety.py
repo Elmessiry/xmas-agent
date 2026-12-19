@@ -80,6 +80,8 @@ def shell_risk(command):
             return f"risky: '{m.group(0).strip()}'"
     for word, rest in _statements(code):
         if word in READ_ONLY_USE and not re.match(READ_ONLY_USE[word], rest):
+            if word in SETTING_TOOLS and re.search(r"duplicate|import|delete|\badd\b|create|\bnew\b", rest):
+                return f"risky: creates or deletes system objects '{word} {rest[:40]}'".strip()  # always asked
             if word in SETTING_TOOLS:
                 return f"risky: settings '{word} {rest[:40]}'".strip()
             return f"unknown commands: {word} {rest[:40]}"
@@ -137,6 +139,7 @@ waited_seconds = 0.0  # time spent waiting for the user; not counted against the
 
 
 RISK_KINDS = [  # first match wins; a "no" blocks the whole kind for the rest of the run
+    ("system objects", r"system objects"),  # creating or deleting plans, keys, ...: never covered by the task
     ("delete", r"remove-item|\bdel\b|\brm\b|\brd\b|rmdir|erase|clear-|::delete|format-volume|\bdelete\b"),
     ("install", r"install|winget|choco|npm|\bpip\b|msiexec|update-"),
     ("send", r"mail|-method\s+post|\bsend\b|\bsubmit\b|\bbuy\b|\border\b|\bpay"),
@@ -150,7 +153,8 @@ RISK_KINDS = [  # first match wins; a "no" blocks the whole kind for the rest of
 # are never covered: they always ask (they cannot be undone or cost money).
 TASK_CONSENT = {
     "overwrite": r"\b(replace|overwrite|move|rename|sort|organi[sz]e|tidy|copy|update|change|edit)\b",
-    "settings": r"\b(turn\s+(on|off)|switch|enable|disable|set|change|activate|deactivate)\b",
+    "settings": r"\b(switch|enable|disable|set|change|activate|deactivate)\b"
+                r"|\b(turn|switch|put|set)\b[^.,;!?]{0,40}?\b(on|off|up|down)\b",  # "turn power saving on"
     "run program": r"\b(run|execute)\b",
 }
 

@@ -112,7 +112,8 @@ def tree_matches(tree, text, limit=15):
 # A task that asks to change something; its evidence must show a change made by this run.
 ACTION_TASK = re.compile(r"\b(save|write|create|make|add|put|append|move|rename|delete|remove|empty|clear|copy|"
                          r"sort|organi[sz]e|tidy|replace|change|update|edit|fill|download|insert|"
-                         r"turn\s+(on|off)|switch|enable|disable|activate|deactivate)\b",
+                         r"switch|enable|disable|activate|deactivate)\b"
+                         r"|\b(turn|switch|put|set)\b[^.,;!?]{0,40}?\b(on|off|up|down)\b",  # "turn power saving on"
                          re.I)
 
 
