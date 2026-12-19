@@ -54,6 +54,7 @@ def _words(s):
 
 UI_FROM_SHELL = re.compile(r"uiautomation|automationelement|sendkeys|sendwait|mouse_event|setcursorpos|"
                            r"keybd_event|sendinput|appactivate", re.I)
+ASK_EVERY_TIME = {"delete", "send", "system objects"}  # one "yes" never covers the next one of these
 SCRIPT_EXT = (".ps1", ".psm1", ".bat", ".cmd", ".py", ".vbs", ".js", ".exe", ".reg")
 
 
@@ -72,6 +73,7 @@ class Tools:
         self.unanswered = False  # the last approval question got no answer in time
         self.on_note = lambda text: None  # the run logs notes (e.g. "covered by the task") through this
         self.refused_kinds = set()  # kinds of action the user said "no" to: refused again without asking
+        self.approved_kinds = set()  # kinds the user said yes to in this run
 
     def run(self, name, args):
         handlers = {"shell": self.shell, "read_file": self.read_file, "write_file": self.write_file,
@@ -98,11 +100,16 @@ class Tools:
         kind = safety.risk_kind(question)
         if kind in self.refused_kinds:
             return False
+        if kind in self.approved_kinds:  # the user already said yes to this kind in this run: don't ask again
+            self.on_note(f"already approved ({kind}): {question.splitlines()[0][:120]}")
+            return True
         if safety.covered_by_task(kind, self.task):
             self.on_note(f"covered by the task ({kind}): {question.splitlines()[0][:120]}")
             return True
         approved, _ = safety.ask_approval(question)
         self.unanswered = approved is None
+        if approved and kind not in ASK_EVERY_TIME:
+            self.approved_kinds.add(kind)
         if approved is False and destructive:
             self.refused_kinds.add(kind)  # a real "no": the same kind is refused for the rest of the run
             lessons.remember_refusal(self.task, kind, question)  # and similar tasks later avoid it

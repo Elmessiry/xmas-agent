@@ -34,7 +34,7 @@ RISKY_RAW = [r"-method\s+['\"]?(post|put|delete|patch)\b"]
 
 # Programs that can run anything: risky when they are run (as a command, or started by Start-Process / &).
 RUNNERS = {"cmd", "powershell", "pwsh", "wscript", "cscript", "mshta", "rundll32", "regsvr32", "msiexec",
-           "bitsadmin", "certutil"}
+           "bitsadmin", "certutil", "python", "py", "node"}
 STARTED = re.compile(r"(start-process|saps|start|invoke-item|ii|&)\s+(-filepath\s+)?['\"]?[^'\"\s]*?\b("
                      + "|".join(RUNNERS) + r")(\.exe)?\b")
 
@@ -148,7 +148,7 @@ RISK_KINDS = [  # first match wins; a "no" blocks the whole kind for the rest of
     ("install", r"install|winget|choco|npm|\bpip\b|msiexec|update-"),
     ("send", r"mail|-method\s+['\"]?(post|put|patch)|\bsend\b|\bsubmit\b|\bbuy\b|\border\b|\bpay"),
     ("settings", r"\breg\b|itemproperty|set-item|netsh|schtasks|executionpolicy|set-date|enable-|disable-|settings"),
-    ("run program", r"powershell|pwsh|\bcmd\b|wscript|cscript|mshta|rundll32|invoke-expression|\biex\b|start-process|&"),
+    ("run program", r"unknown commands|runs '|powershell|pwsh|\bcmd\b|wscript|cscript|mshta|rundll32|invoke-expression|\biex\b|start-process|&"),
     ("overwrite", r"overwrite|move|rename|copy|replace|-force|set-content|out-file|-outfile|::write"),
 ]
 
