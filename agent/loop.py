@@ -203,6 +203,10 @@ class Run:
     def finish(self, args):
         success = bool(args.get("success"))
         evidence = args.get("evidence") or []
+        ui = self.tools.ui
+        if success and ui.task_apps and not ui.worked_in_app:
+            return fail(f"The task names {', '.join(sorted(ui.task_apps))}, but nothing was done in that app.",
+                        "Do the work in the named app (type, click or press there), then check and finish.")
         if success:
             problems = self.tools.check_evidence(evidence)
             if problems:

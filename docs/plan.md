@@ -33,10 +33,10 @@
 
 ## M5 — only if everything passes
 - [x] remember short lessons from successful runs (lessons.json; top 3 similar ones given as hints)
-- [ ] second operating system
+- [ ] second operating system (skipped by decision)
 
 ## M6 — from 17:00 (no new features)
-- [ ] run from separate non-admin Windows account
-- [ ] reset script
-- [ ] two rehearsals
-- [ ] list of known limits
+- [ ] run from separate non-admin Windows account (steps in docs/demo.md; you create it, folder is already writable)
+- [x] reset script (reset.cmd -> scripts/reset.py)
+- [ ] two rehearsals (script in docs/demo.md; by you)
+- [x] list of known limits (docs/limits.md)

@@ -105,6 +105,9 @@ class UiTool:
         self.approve = approve  # shared approval gate: one "no" covers the whole run
         self.default_mode = default_mode
         self.allowed = set(desktop.app_names_in(task))  # apps the task mentions
+        self.task_apps = {a for a in self.allowed if re.search(  # "in Notepad", "open the calculator": work there
+            rf"\b(in|with|using|use|open|launch|start)\s+(the\s+)?{re.escape(a)}\b", task.lower())}
+        self.worked_in_app = False          # set after a successful click/type/press in an app
         self.window_apps = {}   # window id -> app, for windows we may touch
         self.ref_names = {}     # ref -> element name, from snapshots/finds we showed
         self.scope = (None, None)  # last (app, window_id) used
@@ -145,7 +148,10 @@ class UiTool:
         if not handler:
             return fail(f"Unknown ui action '{action}'.", "Use one of: launch, windows, snapshot, find, click, "
                         "click_names, type, set_value, read, press, click_xy, close_tab.")
-        return handler(args)
+        res = handler(args)
+        if res.get("ok") and action in ("click", "click_names", "type", "set_value", "press", "click_xy"):
+            self.worked_in_app = True
+        return res
 
     def _mode(self, args):
         return args.get("mode") or self.default_mode
