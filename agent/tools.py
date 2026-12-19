@@ -66,6 +66,10 @@ class Tools:
         if not command.strip():
             return fail("Empty command.", "Pass a PowerShell command.")
         risk = safety.shell_risk(command)
+        if risk and risk.startswith("write:"):  # refused without asking: there is a safe tool for it
+            return fail(f"Writing files with the shell is not allowed ({risk[7:]}).",
+                        "Use write_file (mode create or append need no approval). Folders: New-Item -ItemType "
+                        "Directory. Moving/renaming: Move-Item / Rename-Item. Then continue.")
         if risk and not self.approve(f"Run PowerShell ({risk}):\n    {command}"):
             return self.refused()
         timeout = min(int(args.get("timeout_s") or 30), 120)

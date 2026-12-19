@@ -7,18 +7,24 @@
 import re
 import time
 
+# Writing files through the shell is not allowed: write_file does it safely (it knows
+# whether a file exists, so only a real overwrite needs the user's approval).
+SHELL_WRITE_PATTERNS = [
+    r"\bset-content\b", r"\bout-file\b", r"\btee(-object)?\b", r"\bexport-csv\b", r"(?<![>&\d])>(?!>)",
+    r"::(write|append)\w*", r"::create(?!directory)\w*", r"\bsc\b",
+]
+
 # Words that make a shell command risky (checked outside of quoted strings).
 RISKY_PATTERNS = [
     r"\bremove-item\b", r"\b(del|erase|rm|rmdir|rd|ri)\b", r"\bclear-(content|item|recyclebin)\b",
-    r"\bformat-volume\b", r"\bset-content\b", r"\bout-file\b", r"\btee(-object)?\b", r"\bcopy-item\b",
-    r"\b(copy|cp|cpi)\b", r"\bexport-csv\b", r"(?<![>&\d])>(?!>)",
+    r"\bformat-volume\b", r"\bcopy-item\b", r"\b(copy|cp|cpi)\b",
     r"\b(new-item|ni|move-item|mv|mi|rename-item|ren)\b[^|;]*-force\b",
     r"\b(set|new|remove)-itemproperty\b", r"\bset-item\b", r"\breg\b", r"\bset-executionpolicy\b",
     r"\bstop-(process|computer|service)\b", r"\brestart-", r"\b(install|uninstall|update)-", r"\bwinget\b",
     r"\bchoco\b", r"\bnpm\s+(i|install)\b", r"\bpip\s+install\b", r"\bsend-mailmessage\b",
     r"-method\s+(post|put|delete|patch)\b", r"\binvoke-expression\b", r"\biex\b", r"-verb\s+runas\b",
     r"-encodedcommand\b", r"\bschtasks\b", r"\bnetsh\b", r"\bset-date\b", r"\b(enable|disable)-",
-    r"\bshutdown\b", r"::(write|delete|move|copy|replace|create|append)", r"(^|[;|{(]\s*)&\s",
+    r"\bshutdown\b", r"::(delete|move|copy|replace)\w*", r"(^|[;|{(]\s*)&\s",
 ]
 
 # Programs that can run anything: risky wherever they appear, even inside strings.
@@ -50,6 +56,10 @@ def shell_risk(command):
     if m:
         return f"risky: runs '{m.group(0)}'"
     code = STRING.sub("''", low)  # text in quotes (URLs, messages) is data, not commands
+    for pattern in SHELL_WRITE_PATTERNS:
+        m = re.search(pattern, code)
+        if m:
+            return f"write: '{m.group(0).strip()}'"
     for pattern in RISKY_PATTERNS:
         m = re.search(pattern, code)
         if m:

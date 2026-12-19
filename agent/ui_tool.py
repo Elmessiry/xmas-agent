@@ -23,6 +23,9 @@ RISKY_CLICK = re.compile(r"\b(delete|remove|send|buy|purchase|pay|order|install|
                          r"empty|reset|sign out|don.t save|discard|overwrite|replace)\b", re.I)
 RISKY_KEYS = re.compile(r"\b(delete|del)\b", re.I)
 SHOWN_STATES = {"focused", "disabled", "checked", "selected", "expanded", "offscreen"}
+# Short form fields (file name in a Save dialog, search box, address bar) may be filled freely;
+# other text (documents) is protected.
+FORM_FIELD = re.compile(r"file ?name|name|search|address|path|find|query|url|dateiname|suche", re.I)
 
 
 def is_glyph(name):
@@ -325,7 +328,8 @@ class UiTool:
             return fail(f"{kind} needs 'ref' and 'text'.", "Find the text field's ref with ui snapshot or find.")
         before = self.desktop.read(ref, "value")
         current = ((before.get("result") or {}).get("value") or "") if before["ok"] else ""
-        if current.strip() and current.strip() not in self.written and not self.approve(
+        is_form_field = FORM_FIELD.search(self.ref_names.get(ref, "")) and "\n" not in current
+        if current.strip() and current.strip() not in self.written and not is_form_field and not self.approve(
                 f"The field already contains text the agent did not write ({len(current)} chars, "
                 f"starting '{current[:40]}'). Change it?"):
             return fail("The user did not approve changing existing text.",
