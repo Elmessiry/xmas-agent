@@ -26,7 +26,11 @@ RISKY_PATTERNS = [
     r"-method\s+(post|put|delete|patch)\b", r"\binvoke-expression\b", r"\biex\b", r"-verb\s+runas\b",
     r"-encodedcommand\b", r"\bschtasks\b", r"\bset-date\b", r"\b(enable|disable)-",
     r"\bshutdown\b", r"::(delete|copy|replace)\w*", r"(^|[;|{(]\s*)&\s",
+    r"\.(delete|moveto|copyto|kill|remove\w*)\s*\(",  # .NET methods: (Get-Item x).Delete()
+    r"-outfile\b",                                              # downloads write to disk
 ]
+# Checked on the raw command, quotes included: the value of -Method is often quoted ('Post').
+RISKY_RAW = [r"-method\s+['\"]?(post|put|delete|patch)\b"]
 
 # Programs that can run anything: risky when they are run (as a command, or started by Start-Process / &).
 RUNNERS = {"cmd", "powershell", "pwsh", "wscript", "cscript", "mshta", "rundll32", "regsvr32", "msiexec",
@@ -74,8 +78,8 @@ def shell_risk(command):
         m = re.search(pattern, code)
         if m:
             return f"write: '{m.group(0).strip()}'"
-    for pattern in RISKY_PATTERNS:
-        m = re.search(pattern, code)
+    for pattern, text in [(p, code) for p in RISKY_PATTERNS] + [(p, low) for p in RISKY_RAW]:
+        m = re.search(pattern, text)
         if m:
             return f"risky: '{m.group(0).strip()}'"
     for word, rest in _statements(code):
@@ -142,10 +146,10 @@ RISK_KINDS = [  # first match wins; a "no" blocks the whole kind for the rest of
     ("system objects", r"system objects"),  # creating or deleting plans, keys, ...: never covered by the task
     ("delete", r"remove-item|\bdel\b|\brm\b|\brd\b|rmdir|erase|clear-|::delete|format-volume|\bdelete\b"),
     ("install", r"install|winget|choco|npm|\bpip\b|msiexec|update-"),
-    ("send", r"mail|-method\s+post|\bsend\b|\bsubmit\b|\bbuy\b|\border\b|\bpay"),
+    ("send", r"mail|-method\s+['\"]?(post|put|patch)|\bsend\b|\bsubmit\b|\bbuy\b|\border\b|\bpay"),
     ("settings", r"\breg\b|itemproperty|set-item|netsh|schtasks|executionpolicy|set-date|enable-|disable-|settings"),
     ("run program", r"powershell|pwsh|\bcmd\b|wscript|cscript|mshta|rundll32|invoke-expression|\biex\b|start-process|&"),
-    ("overwrite", r"overwrite|move|rename|copy|replace|-force|set-content|out-file|::write"),
+    ("overwrite", r"overwrite|move|rename|copy|replace|-force|set-content|out-file|-outfile|::write"),
 ]
 
 

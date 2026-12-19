@@ -232,7 +232,9 @@ class Tools:
     # ---------- user ----------
 
     def ask_user(self, args):
+        start = time.time()
         answer = ask_user_fn(args.get("question") or "?")
+        safety.waited_seconds += time.time() - start  # waiting for the user does not count against the time limit
         return ok({"answer": answer})
 
     # ---------- finish: evidence checked in code ----------
