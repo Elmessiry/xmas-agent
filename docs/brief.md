@@ -25,7 +25,7 @@ Priorities: finish whole tasks > recover from errors > speed > few tokens > look
 Small Python loop: observe -> decide -> act -> verify. Tools, cheapest first:
 1. shell (PowerShell): files, CSV, dates, opening apps
 2. read_file / write_file, incl. PDF text
-3. browser: Playwright + installed Edge (channel="msedge"), visible, compact page text + elements, never full HTML
+3. browser: Playwright + installed Chrome (channel="chrome", own profile .chrome-profile), visible, compact page text + elements, never full HTML
 4. ui: agent-desktop snapshot, click, type
 5. screenshot: last resort; resized to ~1300x1300 px total; coordinates scaled back incl. Windows display scaling
 6. ask_user, finish(success, summary, evidence)
