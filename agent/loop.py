@@ -66,7 +66,8 @@ class Run:
         self.reads = []           # (tool, args, change count, result) of successful look-only calls
         self.changes = 0          # how many calls so far may have changed something
         self.searches_unopened = 0  # web searches since a result was last opened
-        self.last_call = False    # the extra finish-only turn at the step limit has been given
+        self.last_call = False    # the extra finish turn at the step limit has been given
+        self.finish_error = None  # why the last finish was refused
         self.fail_kinds = {}      # "tool: error without details" -> count, to stop variants of one mistake
         self.finish_tries = 0     # lessons are learned only when the first finish passes (a clean run)
         self.result = None        # set by finish
@@ -83,16 +84,17 @@ class Run:
                 limit = self.limit_reached()
                 if limit and limit.startswith("step") and not self.last_call:
                     self.last_call = True  # one more turn, only to finish: work done at the last step is not lost
-                    self.messages.append({"role": "user", "content": "Step limit reached. Call finish now: "
+                    self.messages.append({"role": "user", "content": "Step limit reached. This is your last turn: call finish now "
+                                          "(no other actions): "
                                           "success with evidence if the task is done, else success=false."})
                 elif limit:
                     return self.give_up(limit)
                 calls = self.decide()
-                if self.last_call:
-                    calls = [c for c in calls or [] if c["function"]["name"] == "finish"]
-                    if not calls:
-                        return self.give_up(limit)
-                progress = self.act(calls) if calls else self.nudge()
+                if self.last_call and not any(c["function"]["name"] == "finish" for c in calls or []):
+                    return self.give_up(limit)
+                progress = self.act(calls) if calls else self.nudge()  # last turn: its actions run, then finish
+                if self.last_call and self.result is None:  # finish was refused: say why
+                    return self.give_up(f"{limit}; finish refused: {self.finish_error}")
                 self.track_progress(progress)
                 self.summarise_old_results()
             return self.result
@@ -184,6 +186,7 @@ class Run:
             result = fail("Blocked: this exact call already failed twice.", "Choose a different approach.")
         elif name == "finish":
             result = self.finish(args)
+            self.finish_error = result.get("error")
         elif (repeat := self.repeated_read(name, args)) is not None:
             result = repeat
         elif self.too_many_searches(name, args):

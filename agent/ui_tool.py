@@ -66,7 +66,7 @@ def _render(node, depth, parent_name, lines):
         _render(child, depth, node.get("name"), lines)
 
 
-TOGGLE_ROLES = {"switch", "checkbox", "togglebutton", "radiobutton", "radio", "toggleswitch"}
+TOGGLE_ROLES = {"switch", "checkbox", "togglebutton", "toggleswitch"}  # on/off controls (not radio choices)
 
 
 def visible_list(tree):
@@ -179,11 +179,11 @@ class UiTool:
         handler = getattr(self, "do_" + str(action), None)
         if not handler:
             return fail(f"Unknown ui action '{action}'.", "Use one of: launch, windows, snapshot, find, click, "
-                        "click_names, type, set_value, read, press, click_xy, close_tab.")
+                        "click_names, type, set_value, read, press, click_xy, close_tab, set_switch.")
         res = handler(args)
         if res.get("ok") and action == "launch" and not self.changes_something:
             self.worked_in_app = True  # "open X in Notepad": opening it is the whole job
-        if res.get("ok") and (action in ("click", "click_names", "type", "set_value", "click_xy")
+        if res.get("ok") and (action in ("click", "click_names", "type", "set_value", "click_xy", "set_switch")
                               or action == "press" and not NO_WORK_KEYS.match(str(args.get("keys") or ""))):
             self.worked_in_app = True
         return res
@@ -287,6 +287,8 @@ class UiTool:
         rows = []
         for m in matches:
             self.ref_names[m.get("ref_id")] = m.get("name") or ""
+            if m.get("ref_id") and m.get("role") in TOGGLE_ROLES:
+                self.toggles.add(m["ref_id"])
             rows.append(f'{m.get("role")} "{m.get("name")}"' + (f' = "{m["value"]}"' if m.get("value") else "")
                         + (f' {m["ref_id"]}' if m.get("ref_id") else ""))
         return ok("\n".join(rows) or "no matches")
@@ -334,6 +336,12 @@ class UiTool:
             res = fail(f"The switch is still {'on' if state else 'off'}.", "It may be locked by another setting; "
                        "read the page text around it.")
         return self._with_observation(res)
+
+    def _known_switch(self, target):
+        """The label of a switch seen in the accessibility tree that this click target names, or None."""
+        low = " ".join(target.lower().split())
+        names = sorted({self.ref_names.get(r) or "" for r in self.toggles}, key=len, reverse=True)
+        return next((n for n in names if len(n) > 2 and n.lower() in low), None)
 
     def _is_on(self, ref):
         states = self.desktop.states(ref)
@@ -389,6 +397,8 @@ class UiTool:
             if not ref:
                 close = [n for n in refs if name.lower()[:3] in n][:8]
                 return fail(f"No button named '{name}'.", f"Similar names: {close}. Use ui snapshot to see all names.")
+            if ref in self.toggles:
+                return fail(f"'{name}' is a switch.", f"Use set_switch with name='{name}' and on=true or on=false.")
             if not self._approve_click(ref):
                 return self._refused()
             self._show_target(ref)
@@ -475,8 +485,9 @@ class UiTool:
         if not self.shot:
             return fail("No screenshot yet.", "Take a ui screenshot first; x, y are in that image.")
         x, y, target = args.get("x"), args.get("y"), args.get("target") or ""
-        if re.search(r"\b(switch|toggle|checkbox)", target, re.I):
-            return fail("This is a switch.", "Use set_switch with name='<its label>' and on=true or on=false; "
+        switch = self._known_switch(target)
+        if switch:  # a switch we have seen in the tree: set it on/off instead of flipping it blindly
+            return fail(f"'{switch}' is a switch.", f"Use set_switch with name='{switch}' and on=true or on=false; "
                         "it clicks it for real and reads back the state.")
         if x is None or y is None:
             return fail("click_xy needs x and y.", "Use coordinates from the last screenshot.")
