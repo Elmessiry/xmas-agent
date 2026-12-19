@@ -71,10 +71,11 @@ class AgentDesktop(Desktop):
         if not env.get("ok"):
             return self._result(env)
         data = env["data"]
-        process = data.get("app") or app
+        window = data.get("window") or {}
+        # Prefer the window's process name (e.g. Notepad.exe); data.app can be a launch id when attaching.
+        process = window.get("app_name") or data.get("app") or app
         self.process_names[app.lower()] = process
         self.process_names[process.lower()] = process
-        window = data.get("window") or {}
         return ok({"app": process, "window_id": window.get("id"), "title": window.get("title")}, mode=used)
 
     def windows(self):
