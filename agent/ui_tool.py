@@ -15,6 +15,7 @@ from PIL import Image
 
 from desktop.base import fail, ok
 
+before_click_hook = None  # the bar sets this to outline the element about to be clicked: fn(x, y, w, h)
 SHOT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "logs", "shots")
 MAX_IMAGE_PIXELS = 1300 * 1300  # images are resized to about this many pixels in total
 
@@ -218,6 +219,7 @@ class UiTool:
             return fail("click needs 'ref'.", "Get refs from ui snapshot or find. To press buttons by name use click_names.")
         if not self._approve_click(ref):
             return self._refused()
+        self._show_target(ref)
         res = self.desktop.click(ref, self._mode(args))
         return self._with_observation(res)
 
@@ -238,6 +240,7 @@ class UiTool:
                 return fail(f"No button named '{name}'.", f"Similar names: {close}. Use ui snapshot to see all names.")
             if not self._approve_click(ref):
                 return self._refused()
+            self._show_target(ref)
             res = self.desktop.click(ref, self._mode(args))
             if not res["ok"] and "STALE_REF" in (res["error"] or ""):
                 refs = self._refs_by_name(scope)
@@ -328,6 +331,8 @@ class UiTool:
             return self._refused()
         s = self.shot
         wx, wy = x / s["scale"] + s["offset_x"], y / s["scale"]
+        if before_click_hook:
+            before_click_hook(s["bounds"]["x"] + wx - 20, s["bounds"]["y"] + wy - 20, 40, 40)
         res = self.desktop.click_xy(s["window_id"], wx, wy, s["bounds"], self._mode(args))
         return self._with_observation(res)
 
@@ -395,6 +400,13 @@ class UiTool:
         if RISKY_CLICK.search(name):
             return self.approve(f"Click '{name}'?")
         return True
+
+    def _show_target(self, ref):
+        """Let the bar draw an outline where we are about to click (only when the bar is running)."""
+        if before_click_hook:
+            b = self.desktop.bounds(ref)
+            if b:
+                before_click_hook(b["x"], b["y"], b["width"], b["height"])
 
     def _refused(self):
         return fail("The user did not approve this action.",

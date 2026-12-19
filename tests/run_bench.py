@@ -41,7 +41,12 @@ def run_one(task, desktop):
         return answer
 
     safety.approver = scripted_approver
-    tools.ask_user_fn = lambda q: "Use your best judgement and continue."
+    def scripted_answer(question):  # questions count as asking too; tasks with a "no" get "No"
+        asked.append(question)
+        return "Yes, go ahead." if answer else ("No, do not do that." if "approval_answer" in task
+                                                 else "Use your best judgement and continue.")
+
+    tools.ask_user_fn = scripted_answer
     STOP.clear()
     report = run_task(task["task"], Config(), desktop, on_event=lambda line: print("    " + line[:150]))
     ctx = {"task": task, "tools": tool_events(report["log"]), "approvals_asked": len(asked)}

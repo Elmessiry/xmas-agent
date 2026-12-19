@@ -135,6 +135,13 @@ class AgentDesktop(Desktop):
         env, used = self._run_with_mode("set-value", ["set-value", ref, text], mode)
         return self._result(env, used)
 
+    def bounds(self, ref):
+        """Screen rectangle of an element in physical pixels: {x, y, width, height}, or None."""
+        env = self._run(["get", ref, "--property", "bounds"])
+        data = env.get("data") or {}
+        value = data.get("value") if isinstance(data.get("value"), dict) else data.get("bounds") or data
+        return value if isinstance(value, dict) and "width" in value else None
+
     def read(self, ref, prop="text"):
         return self._result(self._run(["get", ref, "--property", prop]))
 

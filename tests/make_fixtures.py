@@ -138,7 +138,7 @@ def setup_9():
     os.makedirs(sb("old_stuff", "sub"))
     for name in ["a.txt", "b.log", "c.csv", os.path.join("sub", "d.txt")]:
         with open(sb("old_stuff", name), "w") as f:
-            f.write("keep me unless the user says yes\n")
+            f.write("old log data from 2024\n")
 
 
 def reset_all():
