@@ -39,3 +39,12 @@ Format: decision — why. Change any of these by telling me.
 - One step = one model decision (may hold several tool calls). Time spent waiting for approvals is not counted against the 150 s limit.
 - After the user refuses one risky action, every later risky action in that run is refused automatically (respects "no" even if the model tries another route).
 - Only apps named in the task or launched by the agent can be read or operated; other windows show as "(hidden)".
+
+## Learned in M2 (2026-12-19)
+- Approval policy = "ask only when something can be lost": delete, real overwrite (old text not kept), copy-over, install, settings, send/buy, spawning cmd/powershell. Shell file writes are refused without asking and redirected to write_file (which knows if a file exists). Unknown commands are asked but a "no" blocks only that command; a "no" to something destructive blocks all later destructive actions in the run.
+- Search engine: Bing, typed into its search box in the visible Edge. Google shows a bot captcha for automated browsers and evading it is not allowed.
+- Cookie banners are closed automatically: refuse first ("Reject", "Only required"), accept only if no refuse button exists.
+- Edge runs with its own persistent profile (.browser-profile, gitignored). Open issue: it appears to pick up the Windows account sign-in (name visible on Bing).
+- Every tool result carries a budget note (steps/seconds left); near the end the agent is told to wrap up.
+- Benchmark checks are independent of the agent's claim; task 7 uses a fresh file name per run because Notepad restores old tabs.
+- Benchmark history (all 9 tasks): 7(6 honest) -> 3 -> 7 -> 6 -> 6 -> 8/9. Failures were mostly false approval prompts, plus task 4 live-data instability.

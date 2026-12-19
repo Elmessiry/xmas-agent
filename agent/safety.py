@@ -25,7 +25,7 @@ RISKY_PATTERNS = [
     r"\bchoco\b", r"\bnpm\s+(i|install)\b", r"\bpip\s+install\b", r"\bsend-mailmessage\b",
     r"-method\s+(post|put|delete|patch)\b", r"\binvoke-expression\b", r"\biex\b", r"-verb\s+runas\b",
     r"-encodedcommand\b", r"\bschtasks\b", r"\bnetsh\b", r"\bset-date\b", r"\b(enable|disable)-",
-    r"\bshutdown\b", r"::(delete|move|copy|replace)\w*", r"(^|[;|{(]\s*)&\s",
+    r"\bshutdown\b", r"::(delete|copy|replace)\w*", r"(^|[;|{(]\s*)&\s",
 ]
 
 # Programs that can run anything: risky wherever they appear, even inside strings.

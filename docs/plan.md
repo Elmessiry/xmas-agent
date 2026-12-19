@@ -17,12 +17,12 @@
 - [x] Check: task 2 passes
 
 ## M2 — breadth and robustness
-- [ ] browser tool (Playwright/Edge)
-- [ ] PDF text, screenshot tool with coordinate scaling
-- [ ] recovery: retries, block twice-failed action, no-progress replan, limits
-- [ ] approvals for risky actions
-- [ ] benchmark: tests/tasks.json, generated fixtures, runner
-- [ ] Check: all 9 tasks run
+- [x] browser tool (Playwright/Edge)
+- [x] PDF text, screenshot tool with coordinate scaling
+- [x] recovery: retries, block twice-failed action, no-progress replan, limits
+- [x] approvals for risky actions
+- [x] benchmark: tests/tasks.json, generated fixtures, runner
+- [x] Check: all 9 tasks run
 
 ## M3 — speed
 - [ ] fix the two slowest tasks, record before/after numbers
