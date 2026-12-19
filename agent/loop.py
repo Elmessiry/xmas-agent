@@ -64,7 +64,8 @@ class Run:
         self.achieved = []        # short notes of what worked, for an honest report
         self.call_log = []        # every call as "tool args -> ok/FAIL", for learning a lesson
         self.reads = []           # (tool, args, change count, result) of successful look-only calls
-        self.changes = 0          # how many calls so far may have changed something
+        self.changes = 0
+        self.searches_unopened = 0  # web searches since a result was last opened          # how many calls so far may have changed something
         self.fail_kinds = {}      # "tool: error without details" -> count, to stop variants of one mistake
         self.finish_tries = 0     # lessons are learned only when the first finish passes (a clean run)
         self.result = None        # set by finish
@@ -176,6 +177,10 @@ class Run:
             result = self.finish(args)
         elif (repeat := self.repeated_read(name, args)) is not None:
             result = repeat
+        elif self.too_many_searches(name, args):
+            result = fail("Two searches already, and no result opened.",
+                          "Open the best result from those searches (browser click or open), or go straight to a "
+                          "well-known site for this. Do not search again.")
         else:
             result = self.tools.run(name, args)
             self.remember_read(name, args, result)
@@ -230,6 +235,18 @@ class Run:
                         "hint": "You already did this (or nearly the same) and nothing changed since. "
                                 "This is the earlier result: use it, do not repeat."}
         return None
+
+    def too_many_searches(self, name, args):
+        """Searching again and again without opening anything is flailing: allow two searches, then open one."""
+        if name != "browser":
+            return False
+        if args.get("action") in ("open", "click"):
+            self.searches_unopened = 0
+            return False
+        if args.get("action") == "search":
+            self.searches_unopened += 1
+            return self.searches_unopened > 2
+        return False
 
     def warn_if_repeated(self, name, result):
         """The same kind of failure twice (even with different arguments): say so plainly, think harder."""

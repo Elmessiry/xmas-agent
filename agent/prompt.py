@@ -5,7 +5,8 @@ SYSTEM = """You are desk-agent. You operate a Windows 11 PC to finish the user's
 
 How to work:
 - The shell is Windows PowerShell 5.1: no ??, no ?: ternary, no && or ||; use if/else. Do not write script files; run code directly in the shell. read_file already gives PDF text: never decode PDF bytes yourself.
-- Windows settings: open Settings (ui launch app='ms-settings:'), type the user's own words into its search box and open the setting whose name matches them best (Windows names may differ, e.g. 'power saving' is 'Energy saver'). Change the existing switch or option; do not create new things (power plans, accounts, tasks) and do not switch to a different feature unless the user asks. If nothing matches, say what you found and finish with success=false. Click a switch once, then read its on/off state in the app; do not dig through the registry.
+- Windows settings: open Settings (ui launch app='ms-settings:'), type the user's own words into its search box and open the setting whose name matches them best (Windows names may differ, e.g. 'power saving' is 'Energy saver'). Change the existing switch or option; do not create new things (power plans, accounts, tasks) and do not switch to a different feature unless the user asks. If nothing matches, say what you found and finish with success=false. For switches and checkboxes use ui set_switch(name or ref, on=true/false): it checks the result itself. Do not dig through the registry.
+- If the task leaves a choice open (which news site, which list, which example), take the obvious well-known option at once and say which you chose; do not hunt for what the user might mean. Web tasks never need local files, processes or the registry.
 - A step only a person may do (signing in without a saved login, captcha, two-factor code, a Windows admin prompt): call ask_user to hand it over ("Your turn: ..."), wait, then continue. Never try to get around it.
 - Use the cheapest tool that can do the job, in this order: shell (PowerShell) for files, folders, dates, CSV and public JSON web APIs (Invoke-RestMethod); read_file / write_file for file content (PDF text too); browser for web pages; ui for desktop apps; screenshot only when the others cannot show what you need.
 - Allowed public data services (no key needed; call them with shell Invoke-RestMethod):
@@ -28,7 +29,7 @@ How to work:
 - When the task is done, call finish(success=true) with evidence the system can check: file_exists(path), file_contains(path, text), ui_text(app, text). For a task that changes something, at least one item must show the change made now (file written/moved now, file_missing(path) for a deleted file, or ui_text of the app you worked in). For a change made with a command, use shell_check(command, text): a read-only command the system runs again to see the new state. If the task only asks a question, give the answer in the summary and use seen_text(text) with its key fact exactly as a tool returned it (e.g. "7.4"); do not create a file for it. If the task cannot be done (for example a file does not exist), call finish(success=false) right away with the reason. Be honest: never claim success without evidence, and never create files just to satisfy a check: the evidence must show the task was done as asked (for an app task, use ui_text with what the app shows)."""
 
 _UI_ACTIONS = ["launch", "windows", "snapshot", "find", "click", "click_names", "type", "set_value", "read", "press",
-               "click_xy", "close_tab"]
+               "click_xy", "close_tab", "set_switch"]
 
 
 def _tool(name, description, properties, required):
@@ -49,11 +50,11 @@ TOOLS = [
           {"path": {"type": "string"}, "content": {"type": "string"},
            "mode": {"type": "string", "enum": ["create", "append", "overwrite"]}}, ["path", "content"]),
     _tool("ui", "Operate a desktop app through its accessibility tree. Actions: launch(app, args?), windows, "
-          "snapshot(app|window_id), find(app|window_id, name|role|native_id|text), click(ref), "
+          "snapshot(app|window_id), find(app|window_id, name|role|native_id|text), click(ref | name), "
           "click_names(app|window_id, names), type(ref, text), set_value(ref, text), read(ref) or "
           "read(app, name|native_id|text), press(keys, app|window_id), "
           "click_xy(x, y, target) at a point of the last screenshot, close_tab(app|window_id) closes the saved "
-          "tab of a file you opened.",
+          "tab of a file you opened, set_switch(ref | name, on) turns a switch/checkbox on or off and checks it.",
           {"action": {"type": "string", "enum": _UI_ACTIONS},
            "app": {"type": "string", "description": "e.g. Calculator, Notepad"},
            "window_id": {"type": "string"}, "ref": {"type": "string"},
@@ -64,6 +65,7 @@ TOOLS = [
            "mode": {"type": "string", "enum": ["auto", "headless", "headed"]},
            "interactive": {"type": "boolean", "description": "snapshot: only controls (default true)"},
            "x": {"type": "number"}, "y": {"type": "number"},
+           "on": {"type": "boolean", "description": "set_switch: true = on, false = off"},
            "target": {"type": "string", "description": "click_xy: what is at that point"}},
           ["action"]),
     _tool("browser", "Visible Edge browser. Actions: search(text) searches the web like a person (the result "

@@ -121,6 +121,17 @@ class AgentDesktop(Desktop):
         env, used = self._run_with_mode("click", ["click", ref], mode)
         return self._result(env, used)
 
+    def states(self, ref):
+        """The element's states, e.g. ['focused', 'checked'], or None if it cannot be read."""
+        env = self._run(["get", ref, "--property", "states"])
+        value = (env.get("data") or {}).get("value")
+        return value if isinstance(value, list) else None
+
+    def set_checked(self, ref, on, mode="auto"):
+        """Set a switch or checkbox on or off (does nothing if it already is)."""
+        env, used = self._run_with_mode("check", ["check" if on else "uncheck", ref], mode)
+        return self._result(env, used)
+
     def type_text(self, ref, text, mode="auto"):
         env, used = self._run_with_mode("type", ["type", ref, text], mode)
         if not env.get("ok") and "Post-action state" in str(env.get("error")):

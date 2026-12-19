@@ -306,6 +306,33 @@ class UiTool:
             res = self._click_position(ref)  # identical elements: click the one we saw, by its position
         return self._with_observation(res)
 
+    def do_set_switch(self, args):
+        """Turn a switch or checkbox on or off, and check that it really changed."""
+        ref = args.get("ref")
+        if not ref and args.get("name"):
+            ref, error = self._ref_by_name(args)
+            if error:
+                return error
+        if not ref or "on" not in args:
+            return fail("set_switch needs 'ref' or 'name', and on=true/false.", "Example: name='Wi-Fi', on=false.")
+        on = bool(args["on"])
+        if not self._approve_click(ref):
+            return self._refused()
+        self._show_target(ref)
+        self.desktop.set_checked(ref, on, self._mode(args))
+        if self._is_on(ref) != on and ref in self.ref_bounds:  # some apps ignore the invisible click: use the mouse
+            self._click_position(ref)
+        state = self._is_on(ref)
+        res = ok({"switch": self.ref_names.get(ref, ref), "now": {True: "on", False: "off"}.get(state, "unknown")})
+        if state is not None and state != on:
+            res = fail(f"The switch is still {'on' if state else 'off'}.", "It may be locked by another setting; "
+                       "read the page text around it.")
+        return self._with_observation(res)
+
+    def _is_on(self, ref):
+        states = self.desktop.states(ref)
+        return None if states is None else "checked" in states
+
     def _ref_by_name(self, args):
         """The ref of the element whose name matches (exact name first), from a fresh snapshot."""
         scope, error = self._check_scope(args)
